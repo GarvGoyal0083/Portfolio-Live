@@ -64,7 +64,7 @@ a {
 
 /* ---------- Top bar ---------- */
 .header {
-  position: absolute;
+  position: fixed;
   z-index: 3;
   inset: 0 0 auto;
   height: var(--header-height);
@@ -119,8 +119,8 @@ a {
 .stage-name {
   /* placed where the 3D letters will appear, so the change is hardly visible */
   position: absolute;
-  left: 68%;
-  top: 53%;
+  left: 66.5%;
+  top: 58%;
   transform: translate(-50%, -50%) rotate(-4deg);
   color: var(--red);
   font-size: min(28.5svh, 17.8vw);
@@ -198,18 +198,72 @@ a {
   background: repeating-linear-gradient(var(--text) 0 6px, transparent 6px 12px);
 }
 
+/* ---------- The other stops ----------
+   The empty space above each text is the drive to that stop. */
+.hero {
+  margin-bottom: 90svh;
+}
+.stop {
+  position: relative;
+  z-index: 1;
+  min-height: 100svh;
+  margin-bottom: 90svh;
+  padding: var(--header-height) var(--side) 40px;
+  display: flex;
+  align-items: center;
+}
+.stop-last {
+  margin-bottom: 0;
+}
+.stop-last .stop-text {
+  padding: 32px;
+  background: var(--surface); /* the city behind it is busy here */
+}
+.stop-text {
+  max-width: min(30rem, 35vw);
+}
+.stop h2 {
+  font-size: clamp(2.25rem, 3.6vw, 4rem);
+}
+.stop-text p {
+  max-width: min(27rem, 29vw);
+  margin-top: 20px;
+}
+
 /* ---------- Phones and small tablets: city on top, text on a white sheet below ---------- */
 @media (max-width: 899px) {
   :root {
     --header-height: 60px;
   }
+  /* The city lies on top, so the texts disappear behind it while scrolling. */
+  body {
+    background: var(--surface);
+  }
   .stage {
+    z-index: 2;
     bottom: auto;
     height: 50svh;
   }
+  .stop {
+    min-height: 100svh;
+    margin-bottom: 60svh;
+    padding: calc(50svh + 28px) var(--side) 32px;
+    align-items: flex-start;
+  }
+  .stop-text,
+  .stop-text p {
+    max-width: 34rem;
+  }
+  .stop-last .stop-text {
+    padding: 0;
+  }
+  .stop h2 {
+    font-size: clamp(1.875rem, 8.4vw, 2.75rem);
+    overflow-wrap: anywhere;
+  }
   .stage-name {
     left: 49%;
-    top: 64%;
+    top: 68%;
     font-size: min(12svh, 26vw);
   }
   .header-links {
@@ -217,6 +271,7 @@ a {
   }
   .hero {
     min-height: 0;
+    margin-bottom: 60svh;
     padding: 50svh 0 0;
   }
   .hero-text {

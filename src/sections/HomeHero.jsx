@@ -3,7 +3,7 @@ import { site } from '../data/site.js';
 // First screen: who I am and what I do. The 3D city is behind it (see App.jsx).
 export default function HomeHero() {
   return (
-    <section id="home" className="hero">
+    <section id="home" className="hero" data-stop="home">
       <div className="hero-text">
         <h1>I build websites, games and web apps.</h1>
         <p>

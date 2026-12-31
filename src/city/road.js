@@ -23,6 +23,17 @@ export function getRoadPoint(progress) {
   return { position, forward, outside };
 }
 
+/**
+ * A calm version of the same thing, used for the camera and the stops: small bends are
+ * smoothed out. `angle` turns an object so its front looks out of the loop, to the camera.
+ */
+export function getStopFrame(progress) {
+  const position = getRoadPoint(progress).position;
+  const forward = getRoadPoint(progress + 0.022).position.sub(getRoadPoint(progress - 0.022).position).normalize();
+  const outside = new THREE.Vector3(-forward.z, 0, forward.x);
+  return { position, forward, outside, angle: Math.atan2(-forward.z, forward.x) };
+}
+
 // 400 points along the road, used for quick "how far is this from the road?" checks.
 const samples = Array.from({ length: 400 }, (_, i) => roadCurve.getPointAt(i / 400));
 

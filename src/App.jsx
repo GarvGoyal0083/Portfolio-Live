@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useState } from 'react';
 import Header from './sections/Header.jsx';
 import Hero from './sections/HomeHero.jsx';
+import DriveStops from './sections/DriveStops.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import useDevice from './hooks/useDevice.js';
 import { hasWebGL } from './lib/webgl.js';
@@ -36,6 +37,7 @@ export default function App() {
 
       <main>
         <Hero />
+        <DriveStops />
       </main>
     </>
   );

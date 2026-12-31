@@ -1,9 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS, ROAD_WIDTH } from './settings.js';
 import { makeStrip, ROAD_LENGTH } from './road.js';
 import { makeCity } from './layout.js';
+import { drive } from './drive.js';
 
 /**
  * Draws one shape many times in a single step ("instancing").
@@ -104,6 +106,22 @@ function Road() {
   );
 }
 
+/** Buildings that rise out of the ground while the camera climbs up at the end of the drive. */
+function RisingBuildings({ city, shapes }) {
+  const group = useRef();
+  useFrame(() => {
+    const t = Math.min(Math.max((drive.progress - 0.84) / 0.12, 0), 1);
+    group.current.visible = t > 0;
+    group.current.scale.y = Math.max(t * t * (3 - 2 * t), 0.001);
+  });
+  return (
+    <group ref={group}>
+      <Copies items={city.walls} place={placeBox} geometry={shapes.box} color={COLORS.building} />
+      <Copies items={city.slabs} place={placeBox} geometry={shapes.box} color={COLORS.slab} />
+    </group>
+  );
+}
+
 /** The whole white city: ground, road, buildings, trees and lamps. */
 export default function City() {
   const city = useMemo(makeCity, []);
@@ -121,6 +139,7 @@ export default function City() {
       <Copies items={city.tanks} place={placeTank} geometry={shapes.tank} color={COLORS.slab} />
       <Copies items={city.trees} place={placeTree} geometry={shapes.treeTop} color={COLORS.tree} />
       <Copies items={city.trees} place={placeTree} geometry={shapes.trunk} color={COLORS.lamp} />
+      <RisingBuildings city={city.late} shapes={shapes} />
       <Copies items={city.lamps} place={placeLamp} geometry={shapes.lamp} color={COLORS.lamp} />
     </>
   );

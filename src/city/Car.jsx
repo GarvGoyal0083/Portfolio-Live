@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS, LANE_OFFSET } from './settings.js';
 import { getRoadPoint, ROAD_LENGTH } from './road.js';
+import { drive } from './drive.js';
 
 const WHEEL_RADIUS = 0.34;
 const WHEEL_X = 1.0; // how far the wheels are from the middle of the car
@@ -47,27 +48,39 @@ function makeCabin(inset, width, top) {
   return sideView(s, width, 0.07);
 }
 
-/** The small red car. Its model is built from a few cut-out shapes. */
-export function CarModel({ color = COLORS.red, wheelsRef }) {
-  const parts = useMemo(() => {
-    const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-    const roof = box(0.92, 0.07, 1.16, -0.42, 1.44, 0);
-    return {
-      paint: mergeGeometries([makeBody(), roof.toNonIndexed()]),
-      glass: makeCabin(0.06, 1.24, 1.42),
-      lights: mergeGeometries([
-        box(0.08, 0.14, 0.34, 1.62, 0.64, 0.48),
-        box(0.08, 0.14, 0.34, 1.62, 0.64, -0.48),
-      ]),
-      tyre: new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.26, 24).rotateX(Math.PI / 2),
-      rim: new THREE.CylinderGeometry(0.19, 0.19, 0.28, 20).rotateX(Math.PI / 2),
-    };
-  }, []);
+const WHEELS = [
+  [-WHEEL_X, 0.66],
+  [-WHEEL_X, -0.66],
+  [WHEEL_X, 0.66],
+  [WHEEL_X, -0.66],
+];
+const makeTyre = () => new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.26, 20).rotateX(Math.PI / 2);
+const makeRim = () => new THREE.CylinderGeometry(0.19, 0.19, 0.28, 12).rotateX(Math.PI / 2);
+const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
+/** The shapes of the car, one per colour. The wheels are already in place (for parked cars). */
+export function makeCarShapes() {
+  const inPlace = (shape) => mergeGeometries(WHEELS.map(([x, z]) => shape.clone().translate(x, WHEEL_RADIUS, z)));
+  return {
+    paint: mergeGeometries([makeBody(), box(0.92, 0.07, 1.16, -0.42, 1.44, 0).toNonIndexed()]),
+    glass: makeCabin(0.06, 1.24, 1.42),
+    lights: mergeGeometries([box(0.08, 0.14, 0.34, 1.62, 0.64, 0.48), box(0.08, 0.14, 0.34, 1.62, 0.64, -0.48)]),
+    tyres: inPlace(makeTyre()),
+    rims: inPlace(makeRim()),
+  };
+}
+
+/** A car that can drive. `wheelsRef` gives access to the four wheels, so they can turn. */
+export function CarModel({ color = COLORS.red, wheelsRef }) {
+  const parts = useMemo(() => ({ ...makeCarShapes(), tyre: makeTyre(), rim: makeRim() }), []);
   return (
     <>
       <mesh geometry={parts.paint} castShadow receiveShadow>
-        <meshStandardMaterial color={color} roughness={0.45} />
+        <meshLambertMaterial
+          color={color}
+          emissive={color === COLORS.red ? COLORS.red : '#000000'}
+          emissiveIntensity={0.15}
+        />
       </mesh>
       <mesh geometry={parts.glass} castShadow>
         <meshStandardMaterial color={COLORS.glass} roughness={0.3} />
@@ -76,18 +89,13 @@ export function CarModel({ color = COLORS.red, wheelsRef }) {
         <meshBasicMaterial color="#FFFFFF" />
       </mesh>
       <group ref={wheelsRef}>
-        {[
-          [-WHEEL_X, 0.66],
-          [-WHEEL_X, -0.66],
-          [WHEEL_X, 0.66],
-          [WHEEL_X, -0.66],
-        ].map(([x, z]) => (
+        {WHEELS.map(([x, z]) => (
           <group key={`${x}${z}`} position={[x, WHEEL_RADIUS, z]}>
             <mesh geometry={parts.tyre} castShadow>
-              <meshStandardMaterial color={COLORS.tyre} roughness={0.9} />
+              <meshLambertMaterial color={COLORS.tyre} />
             </mesh>
             <mesh geometry={parts.rim}>
-              <meshStandardMaterial color="#E6E8EB" roughness={0.6} />
+              <meshLambertMaterial color="#E6E8EB" />
             </mesh>
           </group>
         ))}
@@ -96,11 +104,18 @@ export function CarModel({ color = COLORS.red, wheelsRef }) {
   );
 }
 
-const PARKED = 1.5 / ROAD_LENGTH; // the parking spot in front of the letters
-const ARRIVAL_DISTANCE = 26; // it drives in from this far away ...
+/** Puts a car on the left lane at this point of the lap. `shift` moves it to the other side. */
+export function placeOnRoad(car, progress, shift = 0) {
+  const { position, forward, outside } = getRoadPoint(progress);
+  car.position.copy(position).addScaledVector(outside, shift - LANE_OFFSET);
+  car.rotation.y = Math.atan2(-forward.z, forward.x);
+}
+
+const PARKED = 1.5; // metres: the car stops a little after the middle of each stop
+const ARRIVAL_DISTANCE = 26; // when the page opens it drives in from this far away ...
 const ARRIVAL_SECONDS = 2.8; // ... in this time
 
-/** My car on the road. When the page opens it drives up to GARV and stops. */
+/** My red car. It arrives when the page opens, and after that it follows the scroll. */
 export default function Car({ start, reducedMotion }) {
   const car = useRef();
   const wheels = useRef();
@@ -111,11 +126,10 @@ export default function Car({ start, reducedMotion }) {
     const t = reducedMotion ? 1 : Math.min(time.current / ARRIVAL_SECONDS, 1);
     const remaining = ARRIVAL_DISTANCE * (1 - t) ** 3; // fast first, then braking gently
 
-    const { position, forward, outside } = getRoadPoint(PARKED - remaining / ROAD_LENGTH);
-    car.current.position.copy(position).addScaledVector(outside, -LANE_OFFSET);
-    car.current.rotation.y = Math.atan2(-forward.z, forward.x);
+    const metres = drive.progress * ROAD_LENGTH + PARKED - remaining;
+    placeOnRoad(car.current, metres / ROAD_LENGTH);
     // turn the wheels as far as the car has driven
-    for (const wheel of wheels.current.children) wheel.rotation.z = remaining / WHEEL_RADIUS;
+    for (const wheel of wheels.current.children) wheel.rotation.z = -metres / WHEEL_RADIUS;
   });
 
   return (
