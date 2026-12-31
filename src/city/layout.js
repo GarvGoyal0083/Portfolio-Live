@@ -1,0 +1,112 @@
+import { distanceToRoad, getRoadPoint, isInsideLoop, ROAD_LENGTH } from './road.js';
+import { ROAD_WIDTH } from './settings.js';
+
+// This file decides WHERE everything in the city stands. It returns plain lists of positions;
+// City.jsx turns those lists into 3D objects.
+
+// "Random" numbers that are the same on every visit, so the city never changes.
+function makeRandom(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+// Places that must stay empty: [x, z, half width, half depth].
+const CLEARINGS = [
+  [0, 35, 25, 9], // around the GARV letters
+  [-44, 4, 22, 40], // open lawn on the left, so the headline has a calm background
+];
+
+// Buildings close to the letters stay low, so GARV is the tallest thing there.
+const isBehindLetters = (x, z) => Math.abs(x) < 46 && z > 6 && z < 45;
+const isInClearing = (x, z, size) =>
+  CLEARINGS.some(([cx, cz, w, d]) => Math.abs(x - cx) < w + size && Math.abs(z - cz) < d + size);
+
+// The part of the road that is behind the headline and buttons: no lamps or trees there.
+const isBehindText = ({ x, z }) => x > -54 && x < 0 && z > 15;
+
+const CELL = 10; // the city is a grid with one building per 10 x 10 square
+const FLOOR = 1.35; // height of one floor
+const CITY_RADIUS = 130;
+
+export function makeCity() {
+  const random = makeRandom(20);
+  const walls = []; // { x, y, z, width, height, depth }
+  const slabs = []; // the floor lines, same format
+  const tanks = []; // { x, y, z }
+  const trees = []; // { x, z, size }
+
+  const addBlock = (x, z, width, depth, baseY, floors) => {
+    walls.push({ x, y: baseY + (floors * FLOOR) / 2, z, width, height: floors * FLOOR, depth });
+    for (let f = 0; f <= floors; f++) {
+      slabs.push({ x, y: baseY + f * FLOOR, z, width: width + 0.36, height: 0.2, depth: depth + 0.36 });
+    }
+    return baseY + floors * FLOOR;
+  };
+
+  for (let gx = -CITY_RADIUS; gx <= CITY_RADIUS; gx += CELL) {
+    for (let gz = -CITY_RADIUS; gz <= CITY_RADIUS; gz += CELL) {
+      const x = gx + (random() - 0.5) * 1.6;
+      const z = gz + (random() - 0.5) * 1.6;
+      const width = 5 + random() * 2.8;
+      const depth = 5 + random() * 2.8;
+      const tall = random();
+      const extra = random();
+      if (Math.hypot(x, z) > CITY_RADIUS) continue;
+
+      const toRoad = distanceToRoad(x, z);
+      const inside = isInsideLoop(x, z);
+      // The camera flies just outside the loop, so nothing tall may stand there.
+      const minimum = inside ? ROAD_WIDTH / 2 + 2 + Math.hypot(width, depth) / 2 : 44;
+      if (toRoad < minimum || isInClearing(x, z, 3)) {
+        if (inside && toRoad > 6 && !isInClearing(x, z, -1) && !isInClearing(x, z, 3)) trees.push({ x, z, size: 0.8 + extra * 0.5 });
+        continue;
+      }
+      if (extra < 0.09) {
+        // a small park instead of a building
+        for (let i = 0; i < 4; i++) {
+          trees.push({ x: x + (random() - 0.5) * 6, z: z + (random() - 0.5) * 6, size: 0.8 + random() * 0.6 });
+        }
+        continue;
+      }
+
+      let floors = 3 + Math.floor(tall * tall * 9);
+      if (isBehindLetters(x, z)) floors = 2 + Math.floor(tall * 2.5);
+      else if (Math.abs(x) < 46 && z > -30 && inside) floors = 3 + Math.floor(tall * 4);
+      let roof = addBlock(x, z, width, depth, 0, floors);
+      // tall buildings get a narrower top part
+      if (floors > 7) roof = addBlock(x, z, width * 0.66, depth * 0.66, roof, 2 + Math.floor(extra * 4));
+      if (extra > 0.35) tanks.push({ x: x + width * 0.17, y: roof + 0.1, z: z - depth * 0.15 });
+    }
+  }
+
+  // Street lamps on the inner pavement, trees on both pavements.
+  const lamps = []; // { x, z, angle }
+  const lampCount = Math.round(ROAD_LENGTH / 13);
+  for (let i = 0; i < lampCount; i++) {
+    const { position, outside } = getRoadPoint((i + 0.5) / lampCount);
+    const side = -(ROAD_WIDTH / 2 + 0.9);
+    if (isBehindText(position)) continue;
+    lamps.push({
+      x: position.x + outside.x * side,
+      z: position.z + outside.z * side,
+      angle: Math.atan2(-outside.z, outside.x),
+    });
+  }
+  const treeCount = Math.round(ROAD_LENGTH / 6.5);
+  for (let i = 0; i < treeCount; i++) {
+    const { position, outside } = getRoadPoint((i + random() * 0.5) / treeCount);
+    const side = random() > 0.45 ? 1 : -1;
+    const away = side * (ROAD_WIDTH / 2 + 3 + random() * 2.5);
+    const x = position.x + outside.x * away;
+    const z = position.z + outside.z * away;
+    // keep the view of the letters free
+    if (Math.abs(x) < 24 && z > 26) continue;
+    if (side < 0 && isBehindText(position)) continue;
+    trees.push({ x, z, size: 0.7 + random() * 0.5 });
+  }
+
+  return { walls, slabs, tanks, trees, lamps };
+}
