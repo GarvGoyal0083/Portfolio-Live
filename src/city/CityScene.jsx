@@ -1,12 +1,13 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
-import { PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
 import { COLORS } from './settings.js';
 import City from './City.jsx';
 import Letters from './Letters.jsx';
 import Car from './Car.jsx';
 import CameraAndSun from './Camera.jsx';
+import { makeShadowsFaster } from './shadows.js';
+import Quality, { measureSpeed } from './Quality.jsx';
 import { AtStop } from './Model.jsx';
 import Campus from './models/Campus.jsx';
 import ComputerShop from './models/ComputerShop.jsx';
@@ -14,6 +15,8 @@ import Canteen from './models/Canteen.jsx';
 import Hostel from './models/Hostel.jsx';
 import OpenWorld from './models/OpenWorld.jsx';
 import DriveIn from './models/DriveIn.jsx';
+
+makeShadowsFaster();
 
 const Effects = lazy(() => import('./Effects.jsx'));
 
@@ -32,6 +35,16 @@ const PARTS = [
   OpenWorld,
   DriveIn,
 ];
+
+// The sharpness of the picture (pixel ratio), best first. Not smooth? Then one step down.
+// Fast graphics cards start at 1.75. The others start at 1.5: that is still sharp, and Intel UHD
+// graphics can draw it 60 times per second, also in the climb at the end.
+const SHARPNESS = [1.5, 1.25, 1];
+const SHARPNESS_FAST = [1.75, ...SHARPNESS];
+
+// The extra effects make a picture take about 4 times as long. So they only switch on when
+// the device draws the plain city in less than this many milliseconds.
+const FAST = 2;
 
 // A short break, so the browser can react to scrolling and clicks between two pieces of work.
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -60,13 +73,15 @@ async function warmUp(gl, scene, camera) {
 // Prepares all materials in the background first, and reports when the city can be shown.
 // Until then nothing is drawn (see frameloop below). Without this the page would freeze,
 // because the browser has to wait for the graphics card.
-function ReadySignal({ effects, onReady }) {
+function ReadySignal({ strong, onReady }) {
   const { gl, scene, camera } = useThree();
   useEffect(() => {
     let cancelled = false;
     const prepare = async () => {
       await gl.compileAsync(scene, camera);
-      if (effects) {
+      if (!cancelled) await warmUp(gl, scene, camera);
+      const fast = !cancelled && strong && (await measureSpeed(gl, scene, camera)) < FAST;
+      if (fast) {
         // With effects, the city is first drawn into a hidden picture, not on the screen.
         // That needs a second version of the materials.
         const hiddenPicture = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
@@ -76,11 +91,11 @@ function ReadySignal({ effects, onReady }) {
         await prepared;
         hiddenPicture.dispose();
       }
-      if (!cancelled) await warmUp(gl, scene, camera);
+      return fast;
     };
     prepare()
-      .catch(() => {}) // if it fails, three.js simply prepares everything while drawing
-      .then(() => !cancelled && onReady());
+      .catch(() => false) // if it fails, three.js simply prepares everything while drawing
+      .then((fast) => !cancelled && onReady(fast));
     return () => {
       cancelled = true;
     };
@@ -92,14 +107,32 @@ function ReadySignal({ effects, onReady }) {
 /**
  * The 3D city.
  *   isPhone       = small screen: camera further away, small shadows, pixel ratio max 1.5
- *   strong        = powerful device: adds ambient occlusion and tilt-shift blur
+ *   strong        = powerful computer: finer shadows. If the graphics card is fast too,
+ *                   it also gets ambient occlusion and tilt-shift blur
  *   reducedMotion = the visitor asked their device for less movement
  *   onReady       = called once the city can be shown
  */
 export default function CityScene({ isPhone, strong, reducedMotion, onReady }) {
   const [ready, setReady] = useState(false);
-  const [slow, setSlow] = useState(false); // true once the picture turns out not to be smooth
-  const effects = strong && !slow;
+  const [fast, setFast] = useState(false); // is the graphics card clearly fast enough for more?
+  const [effects, setEffects] = useState(false); // every device starts without them
+  const [step, setStep] = useState(0); // which SHARPNESS is used
+  const memory = useRef({ triedSharper: false, keepStep: false }).current;
+
+  // Not smooth: first drop the effects, then make the picture a little less sharp.
+  const handleSlow = () => {
+    if (memory.triedSharper) memory.keepStep = true; // sharper was too much, so don't try again
+    if (effects) setEffects(false);
+    else setStep(Math.min(step + 1, steps.length - 1));
+  };
+  // Smooth for a while: maybe the computer was only busy for a moment. Try one step up again.
+  const handleSmooth = () => {
+    if (step === 0 || memory.keepStep) return;
+    memory.triedSharper = true;
+    setStep(step - 1);
+  };
+  const steps = fast ? SHARPNESS_FAST : SHARPNESS;
+  const sharpness = steps[Math.min(step, steps.length - 1)];
 
   // Build the next part of the city after a short break.
   const [built, setBuilt] = useState(0);
@@ -109,17 +142,19 @@ export default function CityScene({ isPhone, strong, reducedMotion, onReady }) {
     return () => clearTimeout(timer);
   }, [built]);
 
-  const handleReady = useState(() => () => {
+  const handleReady = useState(() => (isFast) => {
+    setFast(isFast);
+    setEffects(isFast);
     setReady(true);
     onReady();
   })[0];
 
   return (
     <Canvas
-      frameloop={ready ? 'always' : 'never'}
+      frameloop={ready ? 'demand' : 'never'} // demand = only draw when something moves (see view.js)
       flat // no colour correction, so our red stays exactly our red
       shadows={{ type: THREE.PCFShadowMap }}
-      dpr={slow ? 1 : isPhone ? [1, 1.5] : [1, 1.75]}
+      dpr={[1, sharpness]}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => {
         // Checking every material for mistakes takes long, so only do it while developing.
@@ -132,8 +167,7 @@ export default function CityScene({ isPhone, strong, reducedMotion, onReady }) {
           distance for every stop, so the red things in front always stay pure red. */}
       <fog attach="fog" args={[COLORS.background, 70, 150]} />
 
-      {/* Too few pictures per second? Then switch off the extra effects. */}
-      {ready && <PerformanceMonitor bounds={() => [40, 60]} flipflops={0} onDecline={() => setSlow(true)} />}
+      {ready && <Quality onSlow={handleSlow} onSmooth={handleSmooth} />}
 
       <CameraAndSun isPhone={isPhone} strong={strong} reducedMotion={reducedMotion} />
       {PARTS.slice(0, built).map((Part, i) => (
@@ -141,7 +175,7 @@ export default function CityScene({ isPhone, strong, reducedMotion, onReady }) {
       ))}
       <Car start={ready} reducedMotion={reducedMotion} />
 
-      {built === PARTS.length && <ReadySignal effects={effects} onReady={handleReady} />}
+      {built === PARTS.length && <ReadySignal strong={strong} onReady={handleReady} />}
       {effects && ready && (
         <Suspense fallback={null}>
           <Effects />

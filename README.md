@@ -75,8 +75,12 @@ src/
 
 - The text shows up first. A big red "GARV" in plain HTML stands in until the 3D city is ready,
   and it stays if a device can't show 3D.
-- Phones get smaller shadows and no extra effects. On slow computers the effects switch off
-  by themselves.
+- The city is only drawn when something moves (`src/city/view.js`). While the car is parked, the
+  graphics card rests, except at the three stops with a moving flag, warden or helicopter.
+- Phones get smaller shadows and no extra effects. Computers only get the effects if their graphics
+  card is clearly fast. If the drive is not smooth, the sharpness goes down in small steps, and up
+  again later (`src/city/Quality.jsx`).
+- Don't test a build only with `npm run preview`: it hides missing files instead of showing a 404.
 - `public/preview.jpg` is the picture people see when you share the link. Its tags, and the address of the
   site, are in `index.html`.
 - If a visitor has "reduce motion" switched on, the camera jumps from stop to stop.

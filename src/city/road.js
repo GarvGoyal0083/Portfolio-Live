@@ -14,24 +14,45 @@ export const ROAD_LENGTH = roadCurve.getLength();
 // Keep progress between 0 and 1, so -0.1 means "just before the end of the lap".
 const wrap = (progress) => ((progress % 1) + 1) % 1;
 
-/** Where is this point of the lap, which way does the road go, and which way is outside the loop? */
-export function getRoadPoint(progress) {
-  const p = wrap(progress);
-  const position = roadCurve.getPointAt(p);
-  const forward = roadCurve.getTangentAt(p);
-  const outside = new THREE.Vector3(-forward.z, 0, forward.x);
-  return { position, forward, outside };
+/** An empty result for the two functions below. */
+export const makePlace = () => ({
+  position: new THREE.Vector3(),
+  forward: new THREE.Vector3(),
+  outside: new THREE.Vector3(),
+  angle: 0,
+});
+
+// Two helper points that are used again and again
+const before = new THREE.Vector3();
+const after = new THREE.Vector3();
+
+/**
+ * Where is this point of the lap, which way does the road go, and which way is outside the loop?
+ * Code that runs for every picture passes its own `place`, so no new objects are made.
+ */
+export function getRoadPoint(progress, place = makePlace()) {
+  const t = roadCurve.getUtoTmapping(wrap(progress));
+  roadCurve.getPoint(t, place.position);
+  // the direction from a tiny bit before to a tiny bit after this point
+  roadCurve.getPoint(Math.max(t - 0.0001, 0), before);
+  roadCurve.getPoint(Math.min(t + 0.0001, 1), after);
+  place.forward.copy(after).sub(before).normalize();
+  place.outside.set(-place.forward.z, 0, place.forward.x);
+  return place;
 }
 
 /**
  * A calm version of the same thing, used for the camera and the stops: small bends are
  * smoothed out. `angle` turns an object so its front looks out of the loop, to the camera.
  */
-export function getStopFrame(progress) {
-  const position = getRoadPoint(progress).position;
-  const forward = getRoadPoint(progress + 0.022).position.sub(getRoadPoint(progress - 0.022).position).normalize();
-  const outside = new THREE.Vector3(-forward.z, 0, forward.x);
-  return { position, forward, outside, angle: Math.atan2(-forward.z, forward.x) };
+export function getStopFrame(progress, place = makePlace()) {
+  roadCurve.getPointAt(wrap(progress), place.position);
+  roadCurve.getPointAt(wrap(progress - 0.022), before);
+  roadCurve.getPointAt(wrap(progress + 0.022), after);
+  place.forward.copy(after).sub(before).normalize();
+  place.outside.set(-place.forward.z, 0, place.forward.x);
+  place.angle = Math.atan2(-place.forward.z, place.forward.x);
+  return place;
 }
 
 // 400 points along the road, used for quick "how far is this from the road?" checks.

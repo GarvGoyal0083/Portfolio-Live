@@ -10,6 +10,13 @@ import { STOPS } from './stops.js';
 // The current state. The car, the camera and the mini-map all read this.
 export const drive = { progress: 0 };
 
+// Functions that want to know when the car has moved (the mini-map)
+const listeners = new Set();
+export function onDrive(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 // Where the car waits while Services covers the screen: a bit after the last project.
 const PAUSE_AT = 0.86;
 
@@ -31,7 +38,7 @@ function measure() {
   const pause = document.querySelector('[data-pause]');
   if (pause) {
     const box = pause.getBoundingClientRect();
-    marks.push({ y: box.top + window.scrollY, progress: PAUSE_AT, isPause: true }); // now it covers the whole screen ...
+    marks.push({ y: box.top + window.scrollY - 1, progress: PAUSE_AT, isPause: true }); // now it covers the whole screen ...
     marks.push({ y: box.bottom + window.scrollY - window.innerHeight, progress: PAUSE_AT, isPause: true }); // ... until here
   }
   return marks.sort((a, b) => a.y - b.y);
@@ -40,6 +47,7 @@ function measure() {
 // Measuring takes a little time, so it only happens again when the page changes its size
 // (for example when the window is resized or some details open).
 let marks = null;
+let covered = false; // does Services cover the whole city right now?
 const forget = () => (marks = null);
 window.addEventListener('resize', forget);
 new ResizeObserver(forget).observe(document.body);
@@ -54,6 +62,7 @@ function getTarget(reducedMotion) {
   while (i < marks.length - 2 && y >= marks[i + 1].y) i++;
   const from = marks[i];
   const to = marks[i + 1];
+  covered = Boolean(from.isPause && to.isPause);
   const t = Math.min(Math.max((y - from.y) / Math.max(to.y - from.y, 1), 0), 1);
 
   // Less movement wanted: jump from stop to stop, no gliding.
@@ -70,9 +79,21 @@ function getTarget(reducedMotion) {
   return from.progress + (to.progress - from.progress) * eased;
 }
 
-/** Called for every picture: moves the drive a bit closer to where the scroll says it should be. */
+/** Is the car somewhere else than the scroll position says? */
+export const needsToDrive = (reducedMotion) => getTarget(reducedMotion) !== drive.progress;
+
+/**
+ * Called for every picture: moves the drive a bit closer to where the scroll says it should be.
+ * Returns true while the car is still on its way.
+ */
 export function updateDrive(delta, reducedMotion) {
   const target = getTarget(reducedMotion);
-  if (reducedMotion) drive.progress = target;
-  else drive.progress += (target - drive.progress) * (1 - Math.exp(-5 * delta));
+  const missing = target - drive.progress;
+  if (missing === 0) return false;
+
+  // Go there at once if only a few millimetres are missing, or if nobody can see the car.
+  const arrived = reducedMotion || covered || Math.abs(missing) < 0.00002;
+  drive.progress = arrived ? target : drive.progress + missing * (1 - Math.exp(-5 * delta));
+  listeners.forEach((listener) => listener());
+  return !arrived;
 }

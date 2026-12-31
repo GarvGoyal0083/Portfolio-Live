@@ -113,12 +113,15 @@ export function isBehindText(x, z) {
   });
 }
 
-const mix = (a, b, t) => (Array.isArray(a) ? a.map((v, i) => mix(v, b[i], t)) : a + (b - a) * t);
+const mix = (a, b, t) => a + (b - a) * t;
 
-/** The camera settings for any point of the lap: a blend of the stop before and the stop after. */
-export function getShot(progress, isPhone) {
-  let next = STOPS.findIndex((s) => s.progress >= progress);
-  if (next === -1) next = STOPS.length - 1;
+/**
+ * The camera settings for any point of the lap: a blend of the stop before and the stop after.
+ * They are written into `shot`, so no new objects are made for every picture.
+ */
+export function getShot(progress, isPhone, shot) {
+  let next = 0;
+  while (next < STOPS.length - 1 && STOPS[next].progress < progress) next++;
   const from = STOPS[Math.max(next - 1, 0)];
   const to = STOPS[next];
   const span = to.progress - from.progress;
@@ -126,5 +129,12 @@ export function getShot(progress, isPhone) {
   const smooth = t * t * (3 - 2 * t);
   const a = isPhone ? from.phone : from.desktop;
   const b = isPhone ? to.phone : to.desktop;
-  return Object.fromEntries(Object.keys(a).map((key) => [key, mix(a[key], b[key], smooth)]));
+  for (const key in a) {
+    if (Array.isArray(a[key])) {
+      shot[key] ??= [];
+      for (let i = 0; i < a[key].length; i++) shot[key][i] = mix(a[key][i], b[key][i], smooth);
+    } else {
+      shot[key] = mix(a[key], b[key], smooth);
+    }
+  }
 }

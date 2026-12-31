@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { COLORS } from './settings.js';
 import { getStop } from './stops.js';
 import { drive } from './drive.js';
+import { isOnScreen, keepDrawing } from './view.js';
 
 // All shapes need the same kind of data before they can be glued together.
 function glue(shapes) {
@@ -53,6 +54,19 @@ export function AtStop({ id, children }) {
       {children}
     </group>
   );
+}
+
+/**
+ * For small things that move by themselves, like the flag. `move` runs for every picture while
+ * the camera can see the object. When the car is parked at its stop, it also keeps the drawing
+ * going. At all other stops the object stands still as soon as the car is parked.
+ */
+export function useMovement(stopId, object, radius, move) {
+  useFrame((state, delta) => {
+    if (!isOnScreen(object.current, radius)) return;
+    if (Math.abs(drive.progress - getStop(stopId).progress) < 0.03) keepDrawing();
+    move(state.clock.elapsedTime, delta);
+  });
 }
 
 /** A flat sign with text, drawn on a small canvas in the site's own font. */

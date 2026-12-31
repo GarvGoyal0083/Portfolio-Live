@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { drive } from '../city/drive.js';
-import { getStopFrame, roadCurve } from '../city/road.js';
+import { drive, onDrive } from '../city/drive.js';
+import { getStopFrame, makePlace, roadCurve } from '../city/road.js';
 import { STOPS } from '../city/stops.js';
 import { projects } from '../data/projects.js';
 
@@ -25,6 +25,8 @@ const DOTS = STOPS.map(({ id, progress }) => {
   return { id, spot: position.addScaledVector(outside, id === 'contact' ? 15 : id === 'home' ? -16 : 0) };
 });
 
+const carPlace = makePlace(); // used again for every step of the car
+
 /** The stop that is closest to the car. */
 const getNearest = () =>
   STOPS.reduce((best, stop) =>
@@ -41,15 +43,13 @@ export default function MiniMap() {
   const [pointedAt, setPointedAt] = useState(null); // the stop under the mouse or with the keyboard focus
 
   useEffect(() => {
-    let frame;
     const move = () => {
-      const { position } = getStopFrame(drive.progress);
+      const { position } = getStopFrame(drive.progress, carPlace);
       Object.assign(car.current.style, place(position));
       setCurrent(getNearest()); // React only updates the page when the name really changes
-      frame = requestAnimationFrame(move);
     };
     move();
-    return () => cancelAnimationFrame(frame);
+    return onDrive(move); // and again whenever the car has moved
   }, []);
 
   return (

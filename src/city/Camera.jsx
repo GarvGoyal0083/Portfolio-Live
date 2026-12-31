@@ -1,30 +1,54 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { getStopFrame } from './road.js';
+import { getStopFrame, makePlace } from './road.js';
 import { getShot } from './stops.js';
-import { drive, updateDrive } from './drive.js';
+import { drive, needsToDrive, updateDrive } from './drive.js';
+import { keepDrawing, updateView } from './view.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const SUN_TURN = THREE.MathUtils.degToRad(-52); // the sun stands to the left of the camera ...
 const SUN_HEIGHT = Math.tan(THREE.MathUtils.degToRad(22)); // ... and low, for long shadows
+
+// Filled again for every picture. Making new objects each time would cause small hiccups,
+// because the browser has to clean up the old ones.
+const place = makePlace();
+const shot = {};
+const target = new THREE.Vector3();
+const toSun = new THREE.Vector3();
 
 /**
  * Moves the camera along the outside of the loop while the page scrolls, like a film camera
  * on rails. The sun turns with it, so every stop is well lit and has long shadows.
  */
 export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
-  const { camera, size, scene } = useThree();
+  const { camera, size, scene, invalidate } = useThree();
   const sun = useRef();
 
-  // -1 = runs before everything else, so the car already uses the new position
+  // Start drawing when scrolling (or a page that changed its height) means that the car has to
+  // move. In all other cases nothing is drawn, for example while Services covers the city.
+  useEffect(() => {
+    const check = () => {
+      if (needsToDrive(reducedMotion)) invalidate();
+    };
+    check();
+    window.addEventListener('scroll', check, { passive: true });
+    const pageHeight = new ResizeObserver(check);
+    pageHeight.observe(document.body);
+    return () => {
+      window.removeEventListener('scroll', check);
+      pageHeight.disconnect();
+    };
+  }, [invalidate, reducedMotion]);
+
+  // -1 = runs before the car and the models, so they already use the new position
   useFrame((_, delta) => {
-    updateDrive(Math.min(delta, 0.05), reducedMotion);
-    const shot = getShot(drive.progress, isPhone);
-    const { position, forward, outside } = getStopFrame(drive.progress);
+    if (updateDrive(Math.min(delta, 0.05), reducedMotion)) keepDrawing();
+    getShot(drive.progress, isPhone, shot);
+    const { position, forward, outside } = getStopFrame(drive.progress, place);
 
     // Where the camera stands and what it looks at
-    const target = position.clone().addScaledVector(outside, -shot.lookAt[1]).setY(shot.lookAt[0]);
+    target.copy(position).addScaledVector(outside, -shot.lookAt[1]).setY(shot.lookAt[0]);
     camera.position
       .copy(position)
       .addScaledVector(outside, shot.distance)
@@ -37,6 +61,11 @@ export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
     const wider = Math.max(1, shot.aspect / (width / height));
     camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(shot.fov / 2)) * wider));
 
+    // Where the fog is completely white there is nothing to see, so the camera's view ends there.
+    // Everything behind it is not drawn at all.
+    if (scene.fog) [scene.fog.near, scene.fog.far] = shot.fog;
+    camera.far = shot.fog[1];
+
     // Move the picture sideways without turning the camera (like a shift lens),
     // so the subject sits on the right and leaves room for the text on the left.
     camera.setViewOffset(
@@ -46,13 +75,11 @@ export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
       (0.5 - shot.subjectAt[1]) * height,
       width,
       height
-    );
-    camera.updateProjectionMatrix();
-
-    if (scene.fog) [scene.fog.near, scene.fog.far] = shot.fog;
+    ); // this also updates the lens settings from above
+    updateView(camera);
 
     // The sun: turned away from the camera direction, always at the same height
-    const toSun = camera.position.clone().sub(target).setY(0).normalize().applyAxisAngle(UP, SUN_TURN);
+    toSun.copy(camera.position).sub(target).setY(0).normalize().applyAxisAngle(UP, SUN_TURN);
     toSun.setY(SUN_HEIGHT).normalize();
     sun.current.position.copy(target).addScaledVector(toSun, 200);
     sun.current.target.position.copy(target);

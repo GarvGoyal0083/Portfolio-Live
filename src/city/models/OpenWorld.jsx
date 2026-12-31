@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { AtStop, Model } from '../Model.jsx';
+import { AtStop, Model, useMovement } from '../Model.jsx';
 import { CarModel, placeOnRoad } from '../Car.jsx';
 import { bar, box, combine, house, person, tube } from '../shapes.js';
 import { ROAD_LENGTH } from '../road.js';
@@ -52,8 +52,7 @@ const makeBlades = () => ({ grey: [box(7.4, 0.06, 0.3, 0, 0, 0), box(0.3, 0.06, 
 function Helicopter() {
   const body = useRef();
   const blades = useRef();
-  useFrame(({ clock }, delta) => {
-    const time = clock.elapsedTime;
+  useMovement('open-world', body, 6, (time, delta) => {
     body.current.position.set(2.4 + Math.sin(time * 0.4) * 1.2, 11.6 + Math.sin(time * 0.9) * 0.35, -6);
     body.current.rotation.z = -0.1 + Math.sin(time * 0.7) * 0.04;
     blades.current.rotation.y += delta * 16;

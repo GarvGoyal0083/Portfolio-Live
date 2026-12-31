@@ -4,12 +4,13 @@ import * as THREE from 'three';
 import { EffectComposer, FXAA, N8AO, TiltShift2 } from '@react-three/postprocessing';
 import { drive } from './drive.js';
 
-// Extra polish for strong devices only. This file is loaded separately, so phones never download it.
+// Extra polish for fast graphics cards only (see CityScene.jsx). This file is loaded separately,
+// so all other devices never download it.
 //   N8AO       = soft ambient occlusion: gentle shade in corners, like a real paper model
 //   TiltShift2 = slight blur at the top and bottom, which makes the city look like a miniature
 //   FXAA       = smooth edges (a cheap method, so the scene stays fluid)
 export default function Effects() {
-  const { gl, camera } = useThree();
+  const { gl, camera, invalidate } = useThree();
   const composer = useRef();
   const occlusion = useRef();
   const [prepared, setPrepared] = useState(false);
@@ -41,6 +42,9 @@ export default function Effects() {
       cancelled = true;
     };
   }, [gl, camera]);
+
+  // Draw one new picture with the effects, also when nothing moves.
+  useEffect(() => invalidate(), [invalidate, prepared]);
 
   // From high above the shade in the corners is too small to see, but it costs a lot of time
   // with so many buildings. It switches off while the red Services page covers the screen.

@@ -1,7 +1,6 @@
 import { useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { AtStop, Model } from '../Model.jsx';
+import { AtStop, Model, useMovement } from '../Model.jsx';
 import { ball, bar, box, combine, house, person, tube } from '../shapes.js';
 
 const FLOOR = 1.9; // hostel floors are a bit higher, so the details are easy to see
@@ -61,10 +60,10 @@ const makeWarden = () => ({
 /** The warden walks up and down the yard. The torch light swings around the end of the rope. */
 function Warden() {
   const warden = useRef();
-  useFrame(({ clock }) => {
-    const time = clock.elapsedTime * 0.35;
-    warden.current.position.x = 4.3 + Math.sin(time) * 1.6;
-    warden.current.rotation.y = -0.3 + Math.sin(time * 2.1) * 0.22;
+  // 7 metres: with the light of the torch
+  useMovement('hostel-escape', warden, 7, (time) => {
+    warden.current.position.x = 4.3 + Math.sin(time * 0.35) * 1.6;
+    warden.current.rotation.y = -0.3 + Math.sin(time * 0.35 * 2.1) * 0.22;
   });
   const LENGTH = 5.6;
   return (

@@ -1,9 +1,10 @@
-import { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import { invalidate, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS, LANE_OFFSET } from './settings.js';
-import { getRoadPoint, ROAD_LENGTH } from './road.js';
+import { getRoadPoint, makePlace, ROAD_LENGTH } from './road.js';
+import { keepDrawing } from './view.js';
 import { drive } from './drive.js';
 
 const WHEEL_RADIUS = 0.34;
@@ -104,9 +105,11 @@ export function CarModel({ color = COLORS.red, wheelsRef }) {
   );
 }
 
+const place = makePlace(); // used again for every picture
+
 /** Puts a car on the left lane at this point of the lap. `shift` moves it to the other side. */
 export function placeOnRoad(car, progress, shift = 0) {
-  const { position, forward, outside } = getRoadPoint(progress);
+  const { position, forward, outside } = getRoadPoint(progress, place);
   car.position.copy(position).addScaledVector(outside, shift - LANE_OFFSET);
   car.rotation.y = Math.atan2(-forward.z, forward.x);
 }
@@ -121,9 +124,15 @@ export default function Car({ start, reducedMotion }) {
   const wheels = useRef();
   const time = useRef(0);
 
+  // Ask for the first picture of the arrival. After that, the car keeps the drawing going itself.
+  useEffect(() => {
+    if (start) invalidate();
+  }, [start]);
+
   useFrame((_, delta) => {
     if (start) time.current += Math.min(delta, 0.05);
     const t = reducedMotion ? 1 : Math.min(time.current / ARRIVAL_SECONDS, 1);
+    if (start && t < 1) keepDrawing(); // still arriving
     const remaining = ARRIVAL_DISTANCE * (1 - t) ** 3; // fast first, then braking gently
 
     const metres = drive.progress * ROAD_LENGTH + PARKED - remaining;

@@ -18,7 +18,7 @@ function makeRandom(seed) {
 const isBehindLetters = (x, z) => Math.abs(x) < 50 && z > 4;
 
 const CELL = 10; // the city is a grid with one building per 10 x 10 square
-const FLOOR = 1.35; // height of one floor
+export const FLOOR = 1.35; // height of one floor
 const CITY_WIDTH = 225; // from the middle to the edge
 const CITY_DEPTH = 180;
 
@@ -27,16 +27,18 @@ export function makeCity() {
   // Every part of the city has the same kinds of lists:
   //   walls = { x, y, z, width, height, depth }, slabs = the floor lines (same format),
   //   tanks = { x, y, z }, trees = { x, z, size }
-  const makeLists = () => ({ walls: [], slabs: [], tanks: [], trees: [] });
-  const inner = makeLists(); // inside the road loop
-  const outer = makeLists(); // outside of it: only seen from above, at the end
+  // far = only seen from high above. There the floor lines are painted on the walls
+  // (see City.jsx), so only the roof is a real slab. That saves thousands of boxes.
+  const makeLists = (far) => ({ far, walls: [], slabs: [], tanks: [], trees: [] });
+  const inner = makeLists(false); // inside the road loop
+  const outer = makeLists(true); // outside of it: only seen from above, at the end
   // Extra buildings that rise out of the ground for the view from above at the end.
   // Before that they are hidden, because they would stand behind the texts or in front of the camera.
-  const late = makeLists();
+  const late = makeLists(true);
 
   const addBlock = (x, z, width, depth, baseY, floors, to) => {
     to.walls.push({ x, y: baseY + (floors * FLOOR) / 2, z, width, height: floors * FLOOR, depth });
-    for (let f = 0; f <= floors; f++) {
+    for (let f = to.far ? floors : 0; f <= floors; f++) {
       to.slabs.push({ x, y: baseY + f * FLOOR, z, width: width + 0.36, height: 0.2, depth: depth + 0.36 });
     }
     return baseY + floors * FLOOR;
@@ -109,6 +111,12 @@ export function makeCity() {
     const size = 0.7 + random() * 0.5;
     if (isAtStop(position.x, position.z, 5) || isBehindText(position.x, position.z)) continue;
     inner.trees.push({ x: position.x + outside.x * away, z: position.z + outside.z * away, size });
+  }
+
+  // Seen from above, the camera stands on the +z side. Drawing the nearest things first means
+  // that the graphics card can skip everything that is hidden behind them.
+  for (const part of [outer, late]) {
+    for (const list of [part.walls, part.slabs, part.tanks, part.trees]) list.sort((a, b) => b.z - a.z);
   }
 
   return { inner, outer, late, lamps };

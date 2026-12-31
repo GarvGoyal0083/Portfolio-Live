@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS, ROAD_WIDTH } from './settings.js';
 import { makeStrip, ROAD_LENGTH } from './road.js';
-import { makeCity } from './layout.js';
+import { FLOOR, makeCity } from './layout.js';
 import { drive } from './drive.js';
 
 /**
@@ -13,7 +13,7 @@ import { drive } from './drive.js';
  * faster than hundreds of separate meshes.
  *   items = the list, place = a function that puts a helper object where item N belongs
  */
-function Copies({ items, place, geometry, color, castShadow = true }) {
+function Copies({ items, place, geometry, color, castShadow = true, children }) {
   const ref = useRef();
   useLayoutEffect(() => {
     if (!items.length) return;
@@ -33,9 +33,31 @@ function Copies({ items, place, geometry, color, castShadow = true }) {
   if (!items.length) return null;
   return (
     <instancedMesh ref={ref} args={[geometry, undefined, items.length]} castShadow={castShadow} receiveShadow>
-      <meshLambertMaterial color={color} />
+      {children || <meshLambertMaterial color={color} />}
     </instancedMesh>
   );
+}
+
+/**
+ * Walls with painted floor lines, for the buildings that are only seen from high above.
+ * It is the normal material plus two small additions that run on the graphics card:
+ * the first one remembers how high a point is, the second one paints it light near each floor.
+ */
+function paintFloorLines(shader) {
+  shader.uniforms.lineColor = { value: new THREE.Color(COLORS.slab) };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying float vHeight;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeight = (instanceMatrix * vec4(position, 1.0)).y;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vHeight;\nuniform vec3 lineColor;')
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      // distance to the nearest line; a line is 0.38 m high, like a real slab seen from above
+      float toLine = abs(mod(vHeight + 0.09 + ${FLOOR / 2}, ${FLOOR}) - ${FLOOR / 2});
+      float soft = fwidth(vHeight) * 0.5 + 0.001; // soft edge, about one pixel
+      diffuseColor.rgb = mix(lineColor, diffuseColor.rgb, smoothstep(0.19 - soft, 0.19 + soft, toLine));`
+    );
 }
 
 // How each kind of thing is placed
@@ -66,6 +88,13 @@ function makeShapes() {
     ]),
     treeTop: move(new THREE.SphereGeometry(1.15, 14, 10), 0, 2.5, 0),
     trunk: move(new THREE.CylinderGeometry(0.09, 0.12, 1.6, 6), 0, 0.8, 0),
+    // the same with fewer corners, for the parts that are only seen from high above
+    farTank: mergeGeometries([
+      move(new THREE.BoxGeometry(1.5, 0.5, 1.5), 0, 0.25, 0),
+      move(new THREE.CylinderGeometry(0.2, 0.62, 0.22, 8), 0, 1.71, 0),
+      move(new THREE.CylinderGeometry(0.62, 0.62, 1.1, 8, 1, true), 0, 1.05, 0),
+    ]),
+    farTreeTop: move(new THREE.SphereGeometry(1.15, 9, 6), 0, 2.5, 0),
     // pole, arm over the road, lamp head
     lamp: mergeGeometries([
       move(new THREE.CylinderGeometry(0.05, 0.08, 4.4, 8), 0, 2.2, 0),
@@ -109,16 +138,19 @@ function Road() {
 }
 
 /**
- * One part of the city (see layout.js). The floor lines and tanks of far away parts throw no
+ * One part of the city (see layout.js). The roofs and tanks of far away parts throw no
  * shadows: from high above nobody can see those, and leaving them out keeps the view smooth.
  */
-function Buildings({ lists, shapes, far = false }) {
+function Buildings({ lists, shapes }) {
+  const { far } = lists;
   return (
     <>
-      <Copies items={lists.walls} place={placeBox} geometry={shapes.box} color={COLORS.building} />
+      <Copies items={lists.walls} place={placeBox} geometry={shapes.box} color={COLORS.building}>
+        {far && <meshLambertMaterial color={COLORS.building} onBeforeCompile={paintFloorLines} />}
+      </Copies>
       <Copies items={lists.slabs} place={placeBox} geometry={shapes.box} color={COLORS.slab} castShadow={!far} />
-      <Copies items={lists.tanks} place={placeTank} geometry={shapes.tank} color={COLORS.slab} castShadow={!far} />
-      <Copies items={lists.trees} place={placeTree} geometry={shapes.treeTop} color={COLORS.tree} />
+      <Copies items={lists.tanks} place={placeTank} geometry={far ? shapes.farTank : shapes.tank} color={COLORS.slab} castShadow={!far} />
+      <Copies items={lists.trees} place={placeTree} geometry={far ? shapes.farTreeTop : shapes.treeTop} color={COLORS.tree} />
       <Copies items={lists.trees} place={placeTree} geometry={shapes.trunk} color={COLORS.lamp} castShadow={!far} />
     </>
   );
@@ -138,10 +170,10 @@ function SeenFromAbove({ city, shapes }) {
   return (
     <>
       <group ref={outer}>
-        <Buildings lists={city.outer} shapes={shapes} far />
+        <Buildings lists={city.outer} shapes={shapes} />
       </group>
       <group ref={late}>
-        <Buildings lists={city.late} shapes={shapes} far />
+        <Buildings lists={city.late} shapes={shapes} />
       </group>
     </>
   );
@@ -154,7 +186,8 @@ export default function City() {
 
   return (
     <>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      {/* renderOrder 1 = drawn last, so the parts that are hidden behind buildings cost nothing */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow renderOrder={1}>
         <planeGeometry args={[700, 700]} />
         <meshLambertMaterial color={COLORS.ground} />
       </mesh>

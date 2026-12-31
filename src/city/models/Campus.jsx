@@ -1,7 +1,6 @@
 import { useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { AtStop, Model } from '../Model.jsx';
+import { AtStop, Model, useMovement } from '../Model.jsx';
 import { COLORS } from '../settings.js';
 import { ball, bench, box, combine, house, person, tube } from '../shapes.js';
 
@@ -36,11 +35,11 @@ const makeCampus = () => {
 function Flag() {
   const flag = useRef();
   // a gentle wave: every point of the cloth moves a little, more at the loose end
-  useFrame(({ clock }) => {
+  useMovement('about', flag, 4, (time) => {
     const points = flag.current.geometry.attributes.position;
     for (let i = 0; i < points.count; i++) {
       const x = points.getX(i) + 1.7;
-      points.setZ(i, Math.sin(x * 2 - clock.elapsedTime * 4) * 0.11 * x);
+      points.setZ(i, Math.sin(x * 2 - time * 4) * 0.11 * x);
     }
     points.needsUpdate = true;
   });
