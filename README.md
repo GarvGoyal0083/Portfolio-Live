@@ -28,7 +28,7 @@ All texts are in `src/data`. You don't need to touch the rest.
 
 | File | What is in it |
 |---|---|
-| `site.js` | name, college, email, social links, contact form ID |
+| `site.js` | name, intro, college, email, social links, contact form ID |
 | `projects.js` | the projects: title, description, details, tags, link |
 | `services.js` | the three services |
 | `skills.js` | skills, and what I'm learning |
@@ -47,6 +47,7 @@ Until then, "Send message" opens the visitor's email app with the message filled
 ## Folders
 
 ```
+prerender.js       writes the text into index.html during the build, so it shows immediately
 src/
   App.jsx          puts the page together
   styles.css       all colours, fonts and layouts
@@ -76,6 +77,8 @@ src/
   and it stays if a device can't show 3D.
 - Phones get smaller shadows and no extra effects. On slow computers the effects switch off
   by themselves.
+- `public/preview.jpg` is the picture people see when you share the link. Its tags, and the address of the
+  site, are in `index.html`.
 - If a visitor has "reduce motion" switched on, the camera jumps from stop to stop.
 
 ## Deploy

@@ -4,6 +4,8 @@
 export const site = {
   name: 'Garv',
   tagline: 'AI student. I build websites, games and web apps.',
+  intro:
+    "I'm a first-year AI student who turns ideas into things people can click, play and use. I've built a real online store for a local shop, the app my hostel canteen runs on, and games in Godot.",
   college: 'Zenith School of AI',
   degree: 'B.Tech in Artificial Intelligence (with a mini MBA)',
   email: 'shadowxdominator@gmail.com',
@@ -19,13 +21,3 @@ export const site = {
     youtube: 'https://www.youtube.com/@shadow_gaming08',
   },
 };
-
-// The page sections, in order. The navbar AND the 3D camera path both read this list,
-// so if you add a section, add it here too (and a camera stop in src/three/CameraRig.jsx).
-export const sections = [
-  { id: 'home', label: 'Home' },
-  { id: 'about', label: 'About' },
-  { id: 'projects', label: 'Projects' },
-  { id: 'services', label: 'Services' },
-  { id: 'contact', label: 'Contact' },
-];

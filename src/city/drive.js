@@ -4,6 +4,7 @@ import { STOPS } from './stops.js';
 //
 // Every stop on the page is an element with data-stop="its id". When the top of that element
 // reaches the top of the window, the car is exactly at that stop. In between, it drives.
+// If a text is longer than the window, the car also waits until you have scrolled to its end.
 // An element with data-pause (the red Services page) covers the city, so the car waits meanwhile.
 
 // The current state. The car, the camera and the mini-map all read this.
@@ -13,26 +14,39 @@ export const drive = { progress: 0 };
 const PAUSE_AT = 0.86;
 
 /** A list of { y, progress, isStop }: "at scroll position y the car is at this progress". */
-function getMarks() {
+function measure() {
   const end = document.documentElement.scrollHeight - window.innerHeight;
   const marks = [];
   for (const { id, progress } of STOPS) {
     const element = document.querySelector(`[data-stop="${id}"]`);
     if (!element) return null;
-    marks.push({ y: Math.min(element.getBoundingClientRect().top + window.scrollY, end), progress, isStop: true });
+    // scroll-margin-top (used on phones) means: the stop is reached a bit earlier
+    const early = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
+    const top = Math.max(Math.min(element.getBoundingClientRect().top + window.scrollY - early, end), 0);
+    // the scroll position where the end of the text comes into view
+    const textEnd = element.firstElementChild.getBoundingClientRect().bottom + window.scrollY - window.innerHeight;
+    if (textEnd > top + 1) marks.push({ y: top, progress });
+    marks.push({ y: Math.min(Math.max(top, textEnd), end), progress, isStop: true });
   }
   const pause = document.querySelector('[data-pause]');
   if (pause) {
     const box = pause.getBoundingClientRect();
-    marks.push({ y: box.top + window.scrollY, progress: PAUSE_AT }); // now it covers the whole screen ...
-    marks.push({ y: box.bottom + window.scrollY - window.innerHeight, progress: PAUSE_AT }); // ... until here
+    marks.push({ y: box.top + window.scrollY, progress: PAUSE_AT, isPause: true }); // now it covers the whole screen ...
+    marks.push({ y: box.bottom + window.scrollY - window.innerHeight, progress: PAUSE_AT, isPause: true }); // ... until here
   }
   return marks.sort((a, b) => a.y - b.y);
 }
 
+// Measuring takes a little time, so it only happens again when the page changes its size
+// (for example when the window is resized or some details open).
+let marks = null;
+const forget = () => (marks = null);
+window.addEventListener('resize', forget);
+new ResizeObserver(forget).observe(document.body);
+
 /** Where should the car be for the current scroll position? */
 function getTarget(reducedMotion) {
-  const marks = getMarks();
+  marks ??= measure();
   if (!marks) return 0;
   const y = window.scrollY;
 
@@ -44,9 +58,9 @@ function getTarget(reducedMotion) {
 
   // Less movement wanted: jump from stop to stop, no gliding.
   if (reducedMotion) {
-    const nearest = t > 0.5 ? to : from;
-    if (nearest.isStop) return nearest.progress;
-    return STOPS.at(y < nearest.y + 1 ? -2 : -1).progress; // around Services: last project, then Contact
+    if (from.isPause && !to.isPause) return t > 0.5 ? to.progress : STOPS.at(-2).progress; // after Services
+    if (to.isPause) return STOPS.at(-2).progress; // before and during Services: the last project
+    return t > 0.5 ? to.progress : from.progress;
   }
 
   // Stay parked for the first part (time to read), then speed up and brake softly.

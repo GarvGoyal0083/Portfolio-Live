@@ -232,10 +232,22 @@ a {
 .stop:last-child {
   margin-bottom: 0;
 }
+.stop {
+  overflow-anchor: none; /* the page stays where it is when details open */
+}
 .panel {
   width: min(33rem, 38vw);
   padding: clamp(24px, 2.6vw, 40px);
   background: var(--surface);
+}
+/* On desktop a long panel (open details, small window) stays inside the window and scrolls by itself. */
+@media (min-width: 900px) {
+  .panel {
+    max-height: calc(100svh - var(--header-height) - 48px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--text-soft) transparent;
+  }
 }
 .panel h2 {
   font-size: clamp(2rem, 3.1vw, 3.375rem);
@@ -312,6 +324,17 @@ a {
 .service h3 {
   font-size: clamp(1.625rem, 2.7vw, 2.875rem);
 }
+.services > .buttons {
+  margin-top: clamp(16px, 2.6vh, 28px);
+}
+.services .button {
+  border-color: #ffffff;
+  color: var(--text);
+}
+.services .button:hover {
+  border-color: var(--text);
+  color: #ffffff;
+}
 .services :focus-visible {
   outline-color: #ffffff;
 }
@@ -382,13 +405,25 @@ a {
   right: 20px;
   bottom: 20px;
   width: 172px;
-  height: 106px;
+  font-size: 0.8125rem;
   background: var(--surface);
+}
+/* the drawing; the dots are placed inside it */
+.map-road {
+  position: relative;
 }
 .map svg {
   display: block;
   width: 100%;
-  height: 100%;
+}
+/* the name of the current stop, or of the one you point at */
+.map-label {
+  padding: 0 8px 8px;
+  font-weight: 650;
+  text-align: center;
+}
+.map-stop[aria-current]::before {
+  background: var(--text);
 }
 .map polyline {
   fill: none;
@@ -398,7 +433,9 @@ a {
 .map-stop,
 .map-car {
   position: absolute;
-  transform: translate(-50%, -50%);
+  left: 0;
+  top: 0;
+  margin: -12px 0 0 -12px; /* half their size, so the middle is at the right place */
 }
 /* the clickable area is bigger than the dot you see */
 .map-stop {
@@ -422,26 +459,8 @@ a {
 .map-stop:focus-visible {
   outline-offset: -2px;
 }
-/* the name shows up above the map */
-.map-name {
-  position: absolute;
-  z-index: 1;
-  right: 50%;
-  bottom: 100%;
-  padding: 4px 8px;
-  background: var(--text);
-  color: #ffffff;
-  font-size: 0.8125rem;
-  font-weight: 550;
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-}
-.map-stop:hover .map-name,
-.map-stop:focus-visible .map-name {
-  opacity: 1;
-}
 .map-car {
+  margin: -6.5px 0 0 -6.5px;
   width: 13px;
   height: 13px;
   border-radius: 50%;
@@ -490,9 +509,10 @@ textarea {
     font-size: 0.9375rem;
   }
 
+  /* No extra space between the stops: the next text follows directly. */
   .hero,
   .stop {
-    margin-bottom: 55svh;
+    margin-bottom: 0;
   }
   .hero {
     min-height: 0;
@@ -519,14 +539,20 @@ textarea {
     margin-top: 26px;
   }
 
+  /* A stop is reached when its text is right below the city. The text starts 20% of the screen
+     below the last one, so this is 30% before the section touches the top (20 + 30 = 50). */
   .stop {
-    padding: 50svh 0 0;
+    min-height: 0;
+    padding: 20svh 0 0;
+    scroll-margin-top: 30svh;
     align-items: flex-start;
   }
   .panel {
     width: 100%;
-    min-height: 50svh;
     padding: 28px var(--side) 32px;
+  }
+  .stop:last-child .panel {
+    min-height: 50svh;
   }
   .panel > * {
     max-width: 36rem;
@@ -545,7 +571,7 @@ textarea {
     z-index: 3;
   }
   .services {
-    margin-bottom: 90svh;
+    margin-bottom: 25svh; /* room for the view over the whole city */
   }
   .service {
     grid-template-columns: 1fr;

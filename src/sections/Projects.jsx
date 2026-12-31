@@ -6,6 +6,8 @@ import Stop from './Stop.jsx';
 function Project({ project }) {
   const [open, setOpen] = useState(false); // are the details visible?
   const detailsId = `${project.id}-details`;
+  // A YouTube link leads to a channel, everything else is a website.
+  const linkText = project.live?.includes('youtube.com') ? 'Visit channel' : 'Visit site';
 
   return (
     <Stop id={project.id} title={project.title}>
@@ -15,7 +17,8 @@ function Project({ project }) {
         {/* only projects with a link get this button */}
         {project.live && (
           <a className="button button-main" href={project.live} target="_blank" rel="noopener noreferrer">
-            Visit site<span className="for-screen-readers"> of {project.title} (opens in a new tab)</span>
+            {linkText}
+            <span className="for-screen-readers"> of {project.title} (opens in a new tab)</span>
           </a>
         )}
         <button

@@ -16,6 +16,7 @@ import { drive } from './drive.js';
 function Copies({ items, place, geometry, color, castShadow = true }) {
   const ref = useRef();
   useLayoutEffect(() => {
+    if (!items.length) return;
     const helper = new THREE.Object3D();
     items.forEach((item, i) => {
       helper.position.set(0, 0, 0);
@@ -29,6 +30,7 @@ function Copies({ items, place, geometry, color, castShadow = true }) {
     ref.current.computeBoundingSphere();
   }, [items, place]);
 
+  if (!items.length) return null;
   return (
     <instancedMesh ref={ref} args={[geometry, undefined, items.length]} castShadow={castShadow} receiveShadow>
       <meshLambertMaterial color={color} />
@@ -106,19 +108,42 @@ function Road() {
   );
 }
 
-/** Buildings that rise out of the ground while the camera climbs up at the end of the drive. */
-function RisingBuildings({ city, shapes }) {
-  const group = useRef();
+/**
+ * One part of the city (see layout.js). The floor lines and tanks of far away parts throw no
+ * shadows: from high above nobody can see those, and leaving them out keeps the view smooth.
+ */
+function Buildings({ lists, shapes, far = false }) {
+  return (
+    <>
+      <Copies items={lists.walls} place={placeBox} geometry={shapes.box} color={COLORS.building} />
+      <Copies items={lists.slabs} place={placeBox} geometry={shapes.box} color={COLORS.slab} castShadow={!far} />
+      <Copies items={lists.tanks} place={placeTank} geometry={shapes.tank} color={COLORS.slab} castShadow={!far} />
+      <Copies items={lists.trees} place={placeTree} geometry={shapes.treeTop} color={COLORS.tree} />
+      <Copies items={lists.trees} place={placeTree} geometry={shapes.trunk} color={COLORS.lamp} castShadow={!far} />
+    </>
+  );
+}
+
+/** The parts that are only drawn for the view from above, at the end of the drive. */
+function SeenFromAbove({ city, shapes }) {
+  const outer = useRef();
+  const late = useRef();
   useFrame(() => {
+    outer.current.visible = drive.progress > 0.8;
+    // these buildings rise out of the ground while the camera climbs up
     const t = Math.min(Math.max((drive.progress - 0.84) / 0.12, 0), 1);
-    group.current.visible = t > 0;
-    group.current.scale.y = Math.max(t * t * (3 - 2 * t), 0.001);
+    late.current.visible = t > 0;
+    late.current.scale.y = Math.max(t * t * (3 - 2 * t), 0.001);
   });
   return (
-    <group ref={group}>
-      <Copies items={city.walls} place={placeBox} geometry={shapes.box} color={COLORS.building} />
-      <Copies items={city.slabs} place={placeBox} geometry={shapes.box} color={COLORS.slab} />
-    </group>
+    <>
+      <group ref={outer}>
+        <Buildings lists={city.outer} shapes={shapes} far />
+      </group>
+      <group ref={late}>
+        <Buildings lists={city.late} shapes={shapes} far />
+      </group>
+    </>
   );
 }
 
@@ -134,12 +159,8 @@ export default function City() {
         <meshLambertMaterial color={COLORS.ground} />
       </mesh>
       <Road />
-      <Copies items={city.walls} place={placeBox} geometry={shapes.box} color={COLORS.building} />
-      <Copies items={city.slabs} place={placeBox} geometry={shapes.box} color={COLORS.slab} />
-      <Copies items={city.tanks} place={placeTank} geometry={shapes.tank} color={COLORS.slab} />
-      <Copies items={city.trees} place={placeTree} geometry={shapes.treeTop} color={COLORS.tree} />
-      <Copies items={city.trees} place={placeTree} geometry={shapes.trunk} color={COLORS.lamp} />
-      <RisingBuildings city={city.late} shapes={shapes} />
+      <Buildings lists={city.inner} shapes={shapes} />
+      <SeenFromAbove city={city} shapes={shapes} />
       <Copies items={city.lamps} place={placeLamp} geometry={shapes.lamp} color={COLORS.lamp} />
     </>
   );

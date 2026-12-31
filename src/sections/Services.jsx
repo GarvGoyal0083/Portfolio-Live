@@ -19,6 +19,11 @@ export default function Services() {
           </li>
         ))}
       </ul>
+      <div className="buttons">
+        <a className="button" href="#contact">
+          Contact me
+        </a>
+      </div>
     </section>
   );
 }

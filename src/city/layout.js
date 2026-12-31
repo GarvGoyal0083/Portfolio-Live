@@ -24,15 +24,17 @@ const CITY_DEPTH = 180;
 
 export function makeCity() {
   const random = makeRandom(20);
-  const walls = []; // { x, y, z, width, height, depth }
-  const slabs = []; // the floor lines, same format
-  const tanks = []; // { x, y, z }
-  const trees = []; // { x, z, size }
+  // Every part of the city has the same kinds of lists:
+  //   walls = { x, y, z, width, height, depth }, slabs = the floor lines (same format),
+  //   tanks = { x, y, z }, trees = { x, z, size }
+  const makeLists = () => ({ walls: [], slabs: [], tanks: [], trees: [] });
+  const inner = makeLists(); // inside the road loop
+  const outer = makeLists(); // outside of it: only seen from above, at the end
   // Extra buildings that rise out of the ground for the view from above at the end.
   // Before that they are hidden, because they would stand behind the texts or in front of the camera.
-  const late = { walls: [], slabs: [] };
+  const late = makeLists();
 
-  const addBlock = (x, z, width, depth, baseY, floors, to = { walls, slabs }) => {
+  const addBlock = (x, z, width, depth, baseY, floors, to) => {
     to.walls.push({ x, y: baseY + (floors * FLOOR) / 2, z, width, height: floors * FLOOR, depth });
     for (let f = 0; f <= floors; f++) {
       to.slabs.push({ x, y: baseY + f * FLOOR, z, width: width + 0.36, height: 0.2, depth: depth + 0.36 });
@@ -52,6 +54,7 @@ export function makeCity() {
 
       const toRoad = distanceToRoad(x, z);
       const inside = isInsideLoop(x, z);
+      const area = inside ? inner : outer;
       // The camera flies just outside the loop, so nothing tall may stand there.
       const nearRoad = ROAD_WIDTH / 2 + 2 + Math.hypot(width, depth) / 2;
       const hidden = inside ? isBehindText(x, z) : toRoad < 54; // 54: the camera drives through there
@@ -62,14 +65,14 @@ export function makeCity() {
         continue;
       }
       if (toRoad < nearRoad || isAtStop(x, z, 4)) {
-        if (inside && toRoad > 6 && !isAtStop(x, z, 1.5)) trees.push({ x, z, size: 0.8 + extra * 0.5 });
+        if (inside && toRoad > 6 && !isAtStop(x, z, 1.5)) inner.trees.push({ x, z, size: 0.8 + extra * 0.5 });
         continue;
       }
       if (!inside && tall < 0.2) continue; // fewer buildings outside, they are only seen from above
       if (extra < 0.09) {
         // a small park instead of a building
         for (let i = 0; i < 4; i++) {
-          trees.push({ x: x + (random() - 0.5) * 6, z: z + (random() - 0.5) * 6, size: 0.8 + random() * 0.6 });
+          area.trees.push({ x: x + (random() - 0.5) * 6, z: z + (random() - 0.5) * 6, size: 0.8 + random() * 0.6 });
         }
         continue;
       }
@@ -77,10 +80,10 @@ export function makeCity() {
       let floors = 3 + Math.floor(tall * tall * 9);
       if (isBehindLetters(x, z)) floors = 2 + Math.floor(tall * 2.5);
       else if (Math.abs(x) < 50 && z > -20 && inside) floors = 3 + Math.floor(tall * 4);
-      let roof = addBlock(x, z, width, depth, 0, floors);
+      let roof = addBlock(x, z, width, depth, 0, floors, area);
       // tall buildings get a narrower top part
-      if (floors > 7) roof = addBlock(x, z, width * 0.66, depth * 0.66, roof, 2 + Math.floor(extra * 4));
-      if (extra > 0.35) tanks.push({ x: x + width * 0.17, y: roof + 0.1, z: z - depth * 0.15 });
+      if (floors > 7) roof = addBlock(x, z, width * 0.66, depth * 0.66, roof, 2 + Math.floor(extra * 4), area);
+      if (extra > 0.35) area.tanks.push({ x: x + width * 0.17, y: roof + 0.1, z: z - depth * 0.15 });
     }
   }
 
@@ -105,8 +108,8 @@ export function makeCity() {
     const away = side * (ROAD_WIDTH / 2 + 3 + random() * 2.5);
     const size = 0.7 + random() * 0.5;
     if (isAtStop(position.x, position.z, 5) || isBehindText(position.x, position.z)) continue;
-    trees.push({ x: position.x + outside.x * away, z: position.z + outside.z * away, size });
+    inner.trees.push({ x: position.x + outside.x * away, z: position.z + outside.z * away, size });
   }
 
-  return { walls, slabs, tanks, trees, lamps, late };
+  return { inner, outer, late, lamps };
 }

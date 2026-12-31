@@ -1,11 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import prerender from './prerender.js';
 
-// Vite config — the React plugin gives us JSX + fast refresh.
 export default defineConfig({
-  plugins: [react()],
+  // react = JSX and instant updates while developing, prerender = see prerender.js
+  plugins: [react(), prerender()],
   build: {
-    // three.js is big; it lives in its own lazy-loaded chunk, so this warning is expected.
+    // three.js is big. It is a separate download that starts after the text, so this is fine.
     chunkSizeWarningLimit: 1200,
   },
 });
