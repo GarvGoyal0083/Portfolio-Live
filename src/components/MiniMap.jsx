@@ -1,0 +1,55 @@
+import { useEffect, useRef } from 'react';
+import { drive } from '../city/drive.js';
+import { getStopFrame, roadCurve } from '../city/road.js';
+import { STOPS } from '../city/stops.js';
+import { projects } from '../data/projects.js';
+
+// The names shown next to the dots
+const NAMES = { home: 'Home', about: 'About me', contact: 'Contact me' };
+const nameOf = (id) => NAMES[id] ?? projects.find((project) => project.id === id)?.title;
+
+// The part of the city that the map shows, in metres (same numbers as ROAD_POINTS in settings.js)
+const VIEW = { left: -112, top: -60, width: 208, height: 128 };
+const place = ({ x, z }) => ({
+  left: `${((x - VIEW.left) / VIEW.width) * 100}%`,
+  top: `${((z - VIEW.top) / VIEW.height) * 100}%`,
+});
+
+const ROAD = roadCurve.getPoints(90).map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`).join(' ');
+
+// Home and Contact are at the same place on the road, so Contact moves outside the loop
+// and Home inside. All other stops sit on the road.
+const DOTS = STOPS.map(({ id, progress }) => {
+  const { position, outside } = getStopFrame(progress);
+  return { id, spot: position.addScaledVector(outside, id === 'contact' ? 13 : id === 'home' ? -13 : 0) };
+});
+
+/** Desktop only: a small map of the road with my car as a moving red dot. A click on a stop goes there. */
+export default function MiniMap() {
+  const car = useRef();
+
+  useEffect(() => {
+    let frame;
+    const move = () => {
+      const { position } = getStopFrame(drive.progress);
+      Object.assign(car.current.style, place(position));
+      frame = requestAnimationFrame(move);
+    };
+    move();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <nav className="map" aria-label="Map of the drive">
+      <svg viewBox={`${VIEW.left} ${VIEW.top} ${VIEW.width} ${VIEW.height}`} aria-hidden="true">
+        <polyline points={ROAD} />
+      </svg>
+      {DOTS.map(({ id, spot }) => (
+        <a className="map-stop" href={`#${id}`} style={place(spot)} key={id}>
+          <span className="map-name">{nameOf(id)}</span>
+        </a>
+      ))}
+      <span className="map-car" ref={car} />
+    </nav>
+  );
+}

@@ -39,7 +39,7 @@ const makeHostel = () => {
       tube(0.8, 1.4, 6.4, 5 * FLOOR, WALL - 5),
     ],
     window: [box(1.5, 2, 0.12, 1.6, 0, WALL + 0.05)], // front door
-    road: [box(17, 0.04, 8.8, 0, 0.01, -9.4)], // the dark yard, so the torch light is visible
+    yard: [box(17, 0.04, 8.8, 0, 0.01, -9.4)], // the dark yard, so the torch light is visible
     red: [box(1.5, 1.35, 0.2, ESCAPE.x, y + 0.42, WALL + 0.04)], // the open window
 
     grey: [
@@ -72,12 +72,12 @@ function Warden() {
       <Model make={makeWarden} />
       {/* the light: a see-through cone from the torch, and the bright spot on the ground */}
       <mesh position={[-0.7 - LENGTH / 2, 0.83, 0]} rotation={[0, 0, -Math.PI / 2]}>
-        <coneGeometry args={[0.8, LENGTH, 32, 1, true]} />
-        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.2} side={THREE.DoubleSide} depthWrite={false} />
+        <coneGeometry args={[0.95, LENGTH, 32, 1, true]} />
+        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.5} side={THREE.DoubleSide} depthWrite={false} />
       </mesh>
-      <mesh position={[-4.6, 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[1.9, 1.05, 1]}>
+      <mesh position={[-4.6, 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[2.1, 1.2, 1]}>
         <circleGeometry args={[1, 32]} />
-        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.85} depthWrite={false} />
+        <meshBasicMaterial color="#FFFFFF" transparent opacity={1} depthWrite={false} />
       </mesh>
     </group>
   );

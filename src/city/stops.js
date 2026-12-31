@@ -59,12 +59,12 @@ export const STOPS = [
     { ...HOME_VIEW, distance: 43, height: 20.5, subjectAt: [0.685, 0.6] },
     { ...HOME_VIEW, distance: 47, height: 22, sideways: -12, subjectAt: [0.51, 0.7] }
   ),
-  stop('about', 0.135, [21, 34], { lookAt: [3.6, 14], fog: [68, 98] }, { fog: [72, 102] }),
-  stop('ambey-pc', 0.255, [15, 26], { sideways: -17, fog: [57, 88] }, { fog: [62, 92] }),
-  stop('hostel-canteen', 0.37, [17, 26], { sideways: -20 }),
-  stop('hostel-escape', 0.48, [18, 27], HOSTEL_VIEW, { ...HOSTEL_VIEW, distance: 31, height: 13 }),
+  stop('about', 0.135, [21, 34], { lookAt: [3.6, 14], fog: [68, 98], subjectAt: [0.69, 0.53] }, { fog: [72, 102] }),
+  stop('ambey-pc', 0.255, [15, 26], { sideways: -17, fog: [57, 88], subjectAt: [0.69, 0.55] }, { fog: [62, 92] }),
+  stop('hostel-canteen', 0.37, [17, 26], { sideways: -20, fog: [64, 92], subjectAt: [0.69, 0.55] }, { fog: [66, 94] }),
+  stop('hostel-escape', 0.48, [18, 27], { ...HOSTEL_VIEW, subjectAt: [0.69, 0.51] }, { ...HOSTEL_VIEW, distance: 31, height: 13 }),
   stop('open-world', 0.595, [20, 30], { ...TOWER_VIEW, subjectAt: [0.69, 0.55] }, { ...TOWER_VIEW, distance: 50, height: 22 }),
-  stop('shadow-gaming', 0.775, [22, 38], CINEMA_VIEW, { ...CINEMA_VIEW, distance: 37, height: 20 }),
+  stop('shadow-gaming', 0.775, [22, 38], { ...CINEMA_VIEW, subjectAt: [0.68, 0.47] }, { ...CINEMA_VIEW, distance: 37, height: 20 }),
   // Back at the letters, now from high above.
   stop(
     'contact',

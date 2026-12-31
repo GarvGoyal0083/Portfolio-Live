@@ -1,14 +1,18 @@
 import { lazy, Suspense, useCallback, useState } from 'react';
-import Header from './sections/Header.jsx';
-import Hero from './sections/HomeHero.jsx';
-import DriveStops from './sections/DriveStops.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
+import Header from './sections/Header.jsx';
+import Home from './sections/Home.jsx';
+import About from './sections/About.jsx';
+import Projects from './sections/Projects.jsx';
+import Services from './sections/Services.jsx';
+import Contact from './sections/Contact.jsx';
 import useDevice from './hooks/useDevice.js';
 import { hasWebGL } from './lib/webgl.js';
 import { site } from './data/site.js';
 
 // lazy() = the 3D code is a separate download, so the text shows up first.
 const CityScene = lazy(() => import('./city/CityScene.jsx'));
+const MiniMap = lazy(() => import('./components/MiniMap.jsx'));
 
 export default function App() {
   const device = useDevice();
@@ -22,7 +26,7 @@ export default function App() {
 
       {/* The stage: a big red GARV in plain HTML that turns into the 3D city once that is ready.
           If 3D is missing or crashes, the HTML version simply stays. */}
-      <div className={`stage ${cityReady ? 'is-ready' : ''}`} aria-hidden="true">
+      <div className={`stage ${cityReady ? 'is-ready' : ''} ${webgl ? '' : 'without-3d'}`} aria-hidden="true">
         <p className="stage-name">{site.name.toUpperCase()}</p>
         {webgl && (
           <ErrorBoundary onError={() => setCityReady(false)}>
@@ -35,10 +39,20 @@ export default function App() {
         )}
       </div>
 
+      {/* The order of the drive */}
       <main>
-        <Hero />
-        <DriveStops />
+        <Home />
+        <About />
+        <Projects />
+        <Services />
+        <Contact />
       </main>
+
+      {cityReady && !device.isPhone && (
+        <Suspense fallback={null}>
+          <MiniMap />
+        </Suspense>
+      )}
     </>
   );
 }

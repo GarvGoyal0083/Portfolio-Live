@@ -78,7 +78,8 @@ function ChaiGlass() {
       geometry.computeVertexNormals();
       return geometry;
     };
-    return { glass: ribbed(1.75, 2.5, 7, 0.025), chai: ribbed(1.62, 2.18, 5.2, 0.02) };
+    // The glass only starts above the tea. White glass in front of it would make the red look pink.
+    return { glass: ribbed(2.3, 2.5, 1.5, 0.025), chai: ribbed(1.75, 2.3, 5.2, 0.025) };
   }, []);
 
   return (
@@ -87,16 +88,16 @@ function ChaiGlass() {
         make={useMemo(
           () => () => ({
             slab: [tube(3, 0.3, 0, 0, 0, 3.3, 48), tube(1.75, 0.35, 0, 0.3, 0, 1.75, 48)], // saucer and thick bottom
-            window: [tube(2.17, 0.06, 0, 5.8, 0, 2.17, 48)], // the surface of the tea
+            red: [tube(2.25, 0.06, 0, 5.8, 0, 2.25, 48)], // the surface of the tea
           }),
           []
         )}
       />
       <mesh geometry={chai} position={[0, 0.65, 0]} castShadow>
-        <meshLambertMaterial color={COLORS.grey} />
+        <meshLambertMaterial color={COLORS.red} emissive={COLORS.red} emissiveIntensity={0.2} />
       </mesh>
-      <mesh geometry={glass} position={[0, 0.35, 0]} castShadow>
-        <meshLambertMaterial color="#FFFFFF" transparent opacity={0.42} side={THREE.DoubleSide} depthWrite={false} />
+      <mesh geometry={glass} position={[0, 5.85, 0]} castShadow>
+        <meshLambertMaterial color="#FFFFFF" transparent opacity={0.45} side={THREE.DoubleSide} depthWrite={false} />
       </mesh>
     </group>
   );

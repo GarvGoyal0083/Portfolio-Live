@@ -1,7 +1,8 @@
+import { projects } from '../data/projects.js';
 import { site } from '../data/site.js';
 
 // First screen: who I am and what I do. The 3D city is behind it (see App.jsx).
-export default function HomeHero() {
+export default function Home() {
   return (
     <section id="home" className="hero" data-stop="home">
       <div className="hero-text">
@@ -10,7 +11,7 @@ export default function HomeHero() {
           I’m {site.name}. I’m studying for a {site.degree} at {site.college}.
         </p>
         <div className="buttons">
-          <a className="button button-main" href="#work">
+          <a className="button button-main" href={`#${projects[0].id}`}>
             See my work
           </a>
           <a className="button" href="#contact">

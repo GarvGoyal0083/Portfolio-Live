@@ -13,6 +13,7 @@ export const COLORS = {
   red: '#E1140A',
   window: '#B4BBC5', // windows of the special buildings
   grey: '#8E959F',
+  yard: '#626976', // the dark hostel yard, so the torch light stands out
   glass: '#2A2E36',
   tyre: '#1D2026',
 };

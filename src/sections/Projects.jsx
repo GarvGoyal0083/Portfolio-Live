@@ -1,45 +1,47 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { projects } from '../data/projects.js';
-import SectionHeading from '../components/SectionHeading.jsx';
-import ProjectCard from '../components/ProjectCard.jsx';
-import ProjectModal from '../components/ProjectModal.jsx';
-import useReveal from '../hooks/useReveal.js';
+import Stop from './Stop.jsx';
 
-/**
- * Projects. The FIRST project in data/projects.js is shown as a wide featured card;
- * the rest go in a grid. Clicking a card opens the detail view (ProjectModal).
- */
-export default function Projects({ reducedMotion }) {
-  const ref = useRef(null);
-  const [selected, setSelected] = useState(null); // the project shown in the detail view
-  useReveal(ref, reducedMotion);
-
-  const [featured, ...rest] = projects;
+// One project = one stop. Everything comes from data/projects.js.
+function Project({ project }) {
+  const [open, setOpen] = useState(false); // are the details visible?
+  const detailsId = `${project.id}-details`;
 
   return (
-    <section id="projects" ref={ref} className="relative py-24 md:py-32">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="md:ml-auto md:max-w-xl">
-          <SectionHeading
-            title="Things I’ve built"
-            subtitle="A real client store, an app people use every day, and games. Pick one to see the details."
-          />
-        </div>
+    <Stop id={project.id} title={project.title}>
+      <p>{project.description}</p>
 
-        <div data-reveal className="mt-10">
-          <ProjectCard project={featured} onOpen={setSelected} reducedMotion={reducedMotion} featured />
-        </div>
-
-        <ul className="mt-6 grid gap-6 sm:grid-cols-2">
-          {rest.map((project) => (
-            <li key={project.id} data-reveal className="flex">
-              <ProjectCard project={project} onOpen={setSelected} reducedMotion={reducedMotion} />
-            </li>
-          ))}
-        </ul>
+      <div className="buttons">
+        {/* only projects with a link get this button */}
+        {project.live && (
+          <a className="button button-main" href={project.live} target="_blank" rel="noopener noreferrer">
+            Visit site<span className="for-screen-readers"> of {project.title} (opens in a new tab)</span>
+          </a>
+        )}
+        <button
+          className="button"
+          type="button"
+          aria-expanded={open}
+          aria-controls={detailsId}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? 'Hide details' : 'Details'}
+          <span className="for-screen-readers"> of {project.title}</span>
+        </button>
       </div>
 
-      <ProjectModal project={selected} onClose={() => setSelected(null)} />
-    </section>
+      <div id={detailsId} className="details" hidden={!open}>
+        <ul className="bullets">
+          {project.details.map((detail) => (
+            <li key={detail}>{detail}</li>
+          ))}
+        </ul>
+        <p className="tags">Tools and topics: {project.tags.join(', ')}</p>
+      </div>
+    </Stop>
   );
+}
+
+export default function Projects() {
+  return projects.map((project) => <Project project={project} key={project.id} />);
 }
