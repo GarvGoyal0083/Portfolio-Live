@@ -33,7 +33,6 @@ export default function prerender() {
         const link = new RegExp(`<link[^>]*href="/${name}"[^>]*>`);
         if (name.endsWith('.css') && link.test(page.source)) {
           page.source = page.source.replace(link, () => `<style>${file.source}</style>`);
-          delete bundle[name];
         }
       }
     },
