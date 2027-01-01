@@ -8,6 +8,6 @@ const road=[];for(let i=0;i<=1200;i++){const q=getRoadPoint(i/1200);road.push([.
 const stops={};for(const s of STOPS){const f=getStopFrame(s.progress);stops[s.id]={progress:s.progress,clear:s.clear,desktop:s.desktop,phone:s.phone,position:v(f.position),forward:v(f.forward),outside:v(f.outside),angle:f.angle}}
 const c=makeCity();
 // where the camera flies between the start and the change to the simple city (see bake.py)
-const path=[];for(const phone of [false,true])for(let p=0;p<=.33;p+=.0125){const k={};getShot(p,phone,k);const f=getStopFrame(p);path.push([p,phone?1:0,f.position.x+f.outside.x*k.distance+f.forward.x*k.sideways,k.height,f.position.z+f.outside.z*k.distance+f.forward.z*k.sideways])}
+const path=[];for(const phone of [false,true])for(let p=0;p<=.56;p+=.0125){const k={};getShot(p,phone,k);const f=getStopFrame(p);path.push([p,phone?1:0,f.position.x+f.outside.x*k.distance+f.forward.x*k.sideways,k.height,f.position.z+f.outside.z*k.distance+f.forward.z*k.sideways])}
 fs.writeFileSync(process.argv[2],JSON.stringify({road,ROAD_LENGTH,stops,path,inner:c.inner,lamps:c.lamps,LETTERS,WORD_WIDTH,CAP_HEIGHT}));
 console.log('saved');

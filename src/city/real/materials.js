@@ -25,7 +25,7 @@ const VERTEX = /* glsl */ `
   #ifdef LIGHT_MAP
     attribute vec2 uv1;
   #endif
-  #ifdef LETTERS
+  #ifdef NORMALS
     varying vec3 vNormal;
   #endif
 
@@ -59,7 +59,7 @@ const VERTEX = /* glsl */ `
     #ifdef LIGHT_MAP
       vLight = uv1;
     #endif
-    #ifdef LETTERS
+    #ifdef NORMALS
       vNormal = normalize(normal);
     #endif
   }
@@ -76,8 +76,25 @@ const FRAGMENT = /* glsl */ `
   uniform float reveal; // 0 = still hidden in the haze, 1 = fully there
   uniform sampler2D map;
   uniform sampler2D lightMap;
-  #ifdef LETTERS
+  #ifdef TURNING // these things can be seen from both sides of the town, so they know the light of both suns
+    uniform sampler2D laterMap;
+    uniform float sunTurned;
+  #endif
+  // the light of this place. While the sun moves, one picture slowly becomes the other
+  vec3 lightAt(vec2 spot) {
+    vec3 light = vec3(0.0);
+    #ifdef TURNING // only reads the pictures that are needed
+      if (sunTurned < 1.0) light += texture2D(lightMap, spot).rgb * (1.0 - sunTurned);
+      if (sunTurned > 0.0) light += texture2D(laterMap, spot).rgb * sunTurned;
+    #else
+      light = texture2D(lightMap, spot).rgb;
+    #endif
+    return light;
+  }
+  #ifdef NORMALS
     varying vec3 vNormal;
+  #endif
+  #ifdef LETTERS
     uniform vec3 red;
     uniform vec3 sun;
   #endif
@@ -114,11 +131,11 @@ const FRAGMENT = /* glsl */ `
     #endif
 
     #ifdef LIGHT_MAP
-      vec3 light = texture2D(lightMap, vLight).rgb;
+      vec3 light = lightAt(vLight);
       light *= light * ${LIGHT};
     #elif defined(ON_GROUND)
       vec2 spot = (vPlace - area.xy) / area.zw;
-      vec3 light = texture2D(lightMap, spot).rgb; // the whole ground seen from above, with its colours
+      vec3 light = lightAt(spot); // the whole ground seen from above, with its colours
       light *= light * ${GROUND};
       #ifdef SOIL // no hard edge where the map ends
         vec2 edge = min(spot + FADE.xy, 1.0 - spot + FADE.zw) * area.zw; // FADE: where the other part begins
@@ -149,6 +166,13 @@ const FRAGMENT = /* glsl */ `
       color = red * mix(0.3, 0.97, smoothstep(0.02, 1.25, bright)) * mix(0.8, 1.06, smoothstep(-0.36, -0.2, mirrored.y));
       color += lit * (glow * vec3(0.4, 0.02, 0.008) + shine * vec3(0.3, 0.14, 0.08));
       color += edge * 0.14 * hazeColor * (0.3 + 0.7 * lit);
+    #elif defined(GLASS)
+      // Clear glass: nearly nothing in the middle, cool and darker at the sides, with a soft shine.
+      vec3 toCamera = normalize((vec4(-vView, 0.0) * viewMatrix).xyz);
+      float edge = 1.0 - abs(dot(normalize(vNormal), toCamera));
+      float shine = smoothstep(0.93, 1.0, abs(dot(normalize(vNormal), normalize(vec3(0.35, 0.0, -0.94)))));
+      color = mix(vec3(0.78, 0.86, 0.88), vec3(0.24, 0.36, 0.42), edge * edge) + shine * 0.3;
+      alpha = 0.16 + 0.5 * edge * edge * edge + shine * 0.3;
     #else
       color *= light;
     #endif
@@ -185,32 +209,75 @@ const on = '';
 const cutOut = { alphaToCoverage: true, side: THREE.DoubleSide };
 
 /** The materials of one part of the city, as { name of the mesh: material }. */
-export function makeMaterials({ reveal, tiles, sheet, light, ground, letters, area, isHome }) {
+export function makeMaterials({ reveal, tiles, sheet, light, lightLater, ground, groundLater, letters, area, openEdges }) {
   const [x0, x1, z0, z1] = area;
   const place = new THREE.Vector4(x0, z0, x1 - x0, z1 - z0);
-  const wall = (tile) => make(reveal, { HAS_UV: on, UV_SCALE: '16.0', PATTERN: on, LIGHT_MAP: on }, { map: tiles[tile], lightMap: light }, { vertexColors: true });
-  const picture = (more) => make(reveal, { HAS_UV: on, SHEET: on, LIGHT_MAP: on, ...more }, { map: sheet, lightMap: light }, { vertexColors: true });
-  const floor = (tile, scale, more) => make(reveal, { HAS_UV: on, UV_SCALE: scale, PATTERN: on, ON_GROUND: on, ...more }, { map: tiles[tile], lightMap: ground, area: place });
+  const turning = lightLater ? { TURNING: on } : {};
+  const onWalls = { lightMap: light, ...(lightLater && { laterMap: lightLater }) };
+  const onGround = { lightMap: ground, ...(groundLater && { laterMap: groundLater }), area: place };
+  const wall = (tile) => make(reveal, { HAS_UV: on, UV_SCALE: '16.0', PATTERN: on, LIGHT_MAP: on, ...turning }, { map: tiles[tile], ...onWalls }, { vertexColors: true });
+  const picture = (more) => make(reveal, { HAS_UV: on, SHEET: on, LIGHT_MAP: on, ...turning, ...more }, { map: sheet, ...onWalls }, { vertexColors: true });
+  const floor = (tile, scale, more) => make(reveal, { HAS_UV: on, UV_SCALE: scale, PATTERN: on, ON_GROUND: on, ...turning, ...more }, { map: tiles[tile], ...onGround });
   const materials = {
     plaster: wall('plaster'),
     concrete: wall('concrete'),
     brick: wall('brick'),
     paving: wall('paving'),
-    white: make(reveal, { LIGHT_MAP: on }, { lightMap: light }, { vertexColors: true }),
+    clear: make(reveal, { NORMALS: on, GLASS: on }, {}, { transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     window: picture({ WINDOW: on }),
     sheet: picture(),
     sign: picture({ GLOW: '0.16' }),
     small: make(reveal, {}, {}, { vertexColors: true }),
     cars: make(reveal, {}, {}, { vertexColors: true }),
+    guard: make(reveal, {}, {}, { vertexColors: true }),
     cut: make(reveal, { HAS_UV: on, SHEET: on, CUT: on }, { map: sheet }, { vertexColors: true, ...cutOut }),
     spill: make(reveal, { HAS_UV: on, SHEET: on, CUT: on, BLEND: on }, { map: sheet }, { vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    soil: floor('dust', '0.28', { SOIL: on, FADE: isHome ? 'vec4(0.0, 0.0, 0.06, 0.0)' : 'vec4(0.12, 0.0, 0.0, 0.0)' }),
+    soil: floor('dust', '0.28', { SOIL: on, FADE: `vec4(${openEdges.map((edge) => edge.toFixed(2)).join()})` }),
     road: floor('asphalt', '0.36', { DASHES: on, METRES: '(1.0 / 0.36)' }),
     path: floor('paving', '1.0'),
     bark: make(reveal, { COPIES: on }, {}, { vertexColors: true }),
     leaf: make(reveal, { COPIES: on, LEAVES: on, HAS_UV: on, SHEET: on, CUT: on }, { map: sheet }, { vertexColors: true, ...cutOut }),
     grass: make(reveal, { COPIES: on, HAS_UV: on, SHEET: on, CUT: on }, { map: sheet }, cutOut),
   };
-  if (letters) materials.letters = make(reveal, { LETTERS: on, LIGHT_MAP: on }, { lightMap: letters, red: new THREE.Color(COLORS.red), sun: SUN });
+  if (letters) materials.letters = make(reveal, { LETTERS: on, NORMALS: on, LIGHT_MAP: on }, { lightMap: letters, red: new THREE.Color(COLORS.red), sun: SUN });
   return materials;
+}
+
+/** The light of the torch: `beam` is the faint light in the air, `spot` the bright place on the ground. */
+export function makeTorchMaterials(reveal) {
+  const light = (fragment) =>
+    new THREE.ShaderMaterial({
+      uniforms: { ...haze, reveal },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vView;
+        varying vec3 vSide;
+        void main() {
+          vUv = uv;
+          vec4 view = modelViewMatrix * vec4(position, 1.0);
+          vView = view.xyz;
+          vSide = normalMatrix * normal;
+          gl_Position = projectionMatrix * view;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vView;
+        varying vec3 vSide;
+        uniform vec2 hazeRange;
+        uniform float reveal;
+        void main() {
+          float alpha = 0.0;
+          ${fragment}
+          alpha *= reveal * (1.0 - smoothstep(hazeRange.x, hazeRange.y, length(vView)));
+          gl_FragColor = vec4(1.0, 0.86, 0.58, alpha);
+          #include <colorspace_fragment>
+        }`,
+    });
+  return {
+    // strongest at the torch, and soft at its sides
+    beam: light('float middle = abs(dot(normalize(vSide), normalize(vView))); alpha = 0.15 * vUv.y * vUv.y * middle * middle;'),
+    spot: light('float away = min(length(vUv - 0.5) * 2.0, 1.0); float soft = 1.0 - away * away; alpha = 0.62 * soft * soft;'),
+  };
 }

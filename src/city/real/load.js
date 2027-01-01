@@ -6,8 +6,11 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 const files = import.meta.glob(['./*.webp', './*.bin'], { query: '?url', import: 'default', eager: true });
 const addressOf = (name, end, isPhone) => files[`./${name}${isPhone ? '-phone' : ''}.${end}`];
 
+const pause = (time) => new Promise((resolve) => setTimeout(resolve, time));
+
 async function download(address) {
-  const answer = await fetch(address);
+  // a second try, if the connection was lost for a moment
+  const answer = await fetch(address).catch(() => pause(1500).then(() => fetch(address)));
   // Some servers send a web page instead of a missing file
   if (!answer.ok || answer.headers.get('content-type')?.includes('text/html')) throw new Error(`missing: ${address}`);
   return answer.blob();

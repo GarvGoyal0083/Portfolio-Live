@@ -1,6 +1,6 @@
 # Garv: portfolio
 
-My portfolio as a drive through a small city: realistic from Home to Jai Ambey Computer, a white miniature after that. Scroll the page and a small red car
+My portfolio as a drive through a small city: realistic from Home to Hostel Escape, a white miniature after that. Scroll the page and a small red car
 drives past one stop for each part of the site. Red marks the things that are mine.
 
 Built with **Vite**, **React** and **React Three Fiber** (three.js). The white city is made in
@@ -66,20 +66,25 @@ src/
     Car.jsx        the simple car (parked cars, and the stand-in for the detailed cars)
     models/        one file per stop: Campus, ComputerShop, Canteen, Hostel, OpenWorld, DriveIn
     real/          the realistic city: RealCity.jsx (loading), materials.js, mood.js (haze and sun),
-                   and its files (.bin = shapes, .webp = pictures, "-phone" = smaller ones for phones)
+                   guard.js (the guard with his torch), and its files (.bin = shapes, .webp = pictures, "-phone" = smaller ones for phones)
 blender/           the scripts that make the realistic city (the website itself doesn't need them)
 ```
 
 ## The realistic city
 
-Home, Jai Ambey Computer and the road between them are realistic. All other stops are white. The two change
-places behind `ambey-pc`, while thick haze covers everything except my car (`src/city/real/mood.js`).
+Everything from Home to Hostel Escape is realistic. All other stops are white. The two change
+places behind `hostel-escape`, while thick haze covers everything except my car (`src/city/real/mood.js`).
 
-- **Light:** the sun stands still there, so its light and shadows were calculated once in Blender and saved in
+- **Light:** the light and the shadows of the sun were calculated in Blender and saved in
   pictures (light maps) or in the corners of the shapes. Only my car throws a live shadow.
-- **Loading:** the part around Home comes first, the campus and the shop after the first view. If a file is
+- **Sun:** at the canteen and the hostel the houses look the other way. So the sun moves slowly to another place
+  on the way there (`SUN_TURNS` in `mood.js`). The college and the computer shop can be seen with both suns, so
+  they have two light maps, and one slowly becomes the other.
+- **Loading:** it comes in three parts. `home` is needed for the first view, `shop` (college and computer shop) is
+  loaded right after it, and `south` (canteen and hostel) when the car comes near the college. If a file is
   missing, loading takes longer than 12 seconds, or the device is weak (fewer than 4 processor cores, less than 3 GB
-  of memory, "save data", or very slow graphics), the white city is shown instead.
+  of memory, "save data", or very slow graphics), the white city is shown instead, from Home on or from the
+  missing part on. Somebody who scrolls faster than a part loads drives in closed haze until it is there.
 - **Phones** get smaller pictures, simpler shapes without tiny things, and half of the grass.
 
 ### Make it again
@@ -92,12 +97,15 @@ Set `CITY_TEXTURES` to the folder with the pictures. Then, in the `blender` fold
 ```bash
 node export_layout.mjs layout.json         # road, stops and camera path from the website
 node draw_sheet.mjs <npm folder>           # sheet.png: signs, windows, doors, leaves (my own drawings)
-blender -b --python city.py -- home test.png 64 1600     # a test picture (also: about, ambey-pc)
-blender -b --python bake.py -- bake <folder> 160         # calculates the light, about 6 minutes
+blender -b --python city.py -- home test.png 64 1600     # a test picture (also: about, ambey-pc,
+                                                         # hostel-canteen, hostel-escape)
+blender -b --python bake.py -- bake <folder> 160         # calculates the light, about 15 minutes
+                                                         # (one part only: add home, shop or south)
 node pack.mjs <folder> <pictures> <npm folder>           # writes src/city/real
 ```
 
-`kit.py` has the building blocks (houses, trees, people, scooters ...), `city.py` puts them in their places.
+`kit.py` has the building blocks (houses, trees, people, scooters ...), `college.py` has the college,
+the canteen and the hostel, and `city.py` puts everything in its place.
 
 ### Sources
 

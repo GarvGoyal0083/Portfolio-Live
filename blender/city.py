@@ -1,11 +1,12 @@
 """Builds the realistic part of the city and takes a picture of one stop, with the camera of the website.
-blender -b --python city.py -- home|ambey-pc picture.png [samples] [width]"""
+blender -b --python city.py -- home|about|ambey-pc|hostel-canteen|hostel-escape picture.png [samples] [width]"""
 import bpy, json, math, os, random, sys
 import numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit
 from kit import *
+import college
 
 ARGS = sys.argv[sys.argv.index('--') + 1:]; BAKE = ARGS[0] == 'bake'  # bake.py uses this file too
 VIEW, OUT = (ARGS[0], ARGS[1]) if not BAKE else ('home', '')
@@ -13,10 +14,19 @@ SAMPLES, WIDTH = (int(ARGS[2]) if len(ARGS) > 2 else 32, int(ARGS[3]) if len(ARG
 TEX = os.environ.get('CITY_TEXTURES', 'E:/Projects/wanted-city-project/textures')  # Poly Haven, CC0
 CITY = os.path.join(HERE, '..', 'src', 'city'); L = json.load(open(os.path.join(HERE, 'layout.json')))
 STOPS, ROAD, N = L['stops'], L['road'], len(L['road']) - 1
-SUN = Vector((.70, -.71, math.tan(math.radians(25)))).normalized()  # fixed: lights the fronts at both stops
-HAZE = {'home': (58, 138), 'about': (54, 132), 'ambey-pc': (48, 122)}[VIEW]; HAZE_COLOR = rgb('#f1e8da')
+SUN = Vector((.70, -.71, math.tan(math.radians(25)))).normalized()  # lights the fronts from Home to Jai Ambey Computer
+SUN_SOUTH = Vector((.70, .71, math.tan(math.radians(25)))).normalized()  # there the houses look the other way, so the sun moves on with the car
+if VIEW in ('hostel-canteen', 'hostel-escape'): SUN = SUN_SOUTH
+HAZE = {'home': (58, 138), 'about': (54, 132), 'ambey-pc': (48, 122), 'hostel-canteen': (48, 122), 'hostel-escape': (44, 116)}[VIEW]; HAZE_COLOR = rgb('#f1e8da')
 bpy.ops.wm.read_factory_settings(use_empty=True); S = bpy.context.scene
 rnd = random.Random(11)
+
+
+class own_chance:
+    """Inside this, all random choices come from their own series. So new things never change the older streets."""
+    def __init__(self, seed): self.seed = seed
+    def __enter__(self): self.before = rnd.getstate(); rnd.seed(self.seed)
+    def __exit__(self, *_): rnd.setstate(self.before)
 
 
 # ---------- materials ----------
@@ -85,13 +95,18 @@ def noise(t, scale, lo, hi, detail=6, kind='Object'):
     r.inputs['From Min'].default_value, r.inputs['From Max'].default_value = lo, hi; t.links.new(c.outputs[kind], n.inputs['Vector']); t.links.new(n.outputs[0], r.inputs['Value']); return r.outputs[0]
 
 
+def dirty(t, amount):
+    """Less dirt where the shapes were made with a smaller Geo.dirt (stored beside their colour)."""
+    a, n = t.nodes.new('ShaderNodeVertexColor'), t.nodes.new('ShaderNodeMath'); a.layer_name = 'tint'; n.operation = 'MULTIPLY'; t.links.new(a.outputs[1], n.inputs[0]); t.links.new(amount, n.inputs[1]); return n.outputs[0]
+
+
 MATS = {}
 DIRT = {}  # the brown dirt on walls by itself: bake.py paints it into the light map
 def make_materials():
     for name, file, grey, rough in (('plaster', 'painted_plaster_wall', True, .9), ('concrete', 'concrete_wall_008', True, .9), ('paving', 'concrete_pavement', True, .9), ('bark', 'bark_platanus', True, .95)):
         m, t, b, col = material(name, rough=rough, spec=.15); c = mixed(t, col, pattern(t, file, strength=.8 if name == 'plaster' else 1), 1, 'MULTIPLY')
-        c = mixed(t, c, mixed(t, c, rgb('#b49a7c'), 1, 'MULTIPLY'), noise(t, .55, .52, .78)); t.links.new(c, b.inputs['Base Color']); MATS[name] = m
-        DIRT[name] = (m, b, mixed(t, (1, 1, 1), rgb('#b49a7c'), noise(t, .55, .52, .78)))
+        c = mixed(t, c, mixed(t, c, rgb('#b49a7c'), 1, 'MULTIPLY'), dirty(t, noise(t, .55, .52, .78))); t.links.new(c, b.inputs['Base Color']); MATS[name] = m
+        DIRT[name] = (m, b, mixed(t, (1, 1, 1), rgb('#b49a7c'), dirty(t, noise(t, .55, .52, .78))))
     if BAKE: m, t, b, col = material('path', rough=.9, spec=.15); t.links.new(mixed(t, col, mixed(t, col, rgb('#b49a7c'), 1, 'MULTIPLY'), noise(t, .55, .52, .78)), b.inputs['Base Color']); MATS['path'] = m
     else: MATS['path'] = MATS['paving']
     m, t, b, col = material('brick', rough=.95, spec=.1); hsv = t.nodes.new('ShaderNodeHueSaturation'); hsv.inputs['Saturation'].default_value = .72; hsv.inputs['Hue'].default_value = .512; hsv.inputs['Value'].default_value = 1.25
@@ -107,7 +122,11 @@ def make_materials():
             haze, end = next((x for x in t.nodes if x.type == 'GROUP'), None), next(x for x in t.nodes if x.type == 'OUTPUT_MATERIAL'); cut, mx = t.nodes.new('ShaderNodeBsdfTransparent'), t.nodes.new('ShaderNodeMixShader')
             t.links.new(img.outputs[1], mx.inputs[0]); t.links.new(cut.outputs[0], mx.inputs[1]); t.links.new(haze.outputs[0] if haze else shader, mx.inputs[2]); t.links.new(mx.outputs[0], end.inputs['Surface'])
     MATS['red'] = material('red', rgb('#ae0d06'), .6, emit=.1, tint=False, spec=.25)[0]; MATS['white'] = material('white', rough=.9, spec=.1)[0]
+    for name, solid_, colour, glow_ in (('clear', .3, '#dbe7ea', .05), ('beam', .035, '#fff0c4', 1.0), ('spot', .1, '#ffedba', 1.0)):  # glass, and the light of the torch
+        m, t, b, _ = material(name, rgb(colour), .05, emit=glow_, tint=False, spec=.6); [t.nodes.remove(x) for x in list(t.nodes) if x.type == 'GROUP']; cut, mx = t.nodes.new('ShaderNodeBsdfTransparent'), t.nodes.new('ShaderNodeMixShader'); mx.inputs[0].default_value = solid_; t.links.new(cut.outputs[0], mx.inputs[1]); t.links.new(b.outputs[0], mx.inputs[2]); finish(m, mx.outputs[0]); MATS[name] = m
     PLAIN_GROUND[0] = BAKE
+    m, t, b, _ = material('lawn', tint=False, rough=1, spec=.05); co = t.nodes.new('ShaderNodeTexCoord'); mp = t.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (.5,) * 3; t.links.new(co.outputs['Object'], mp.inputs[0])
+    t.links.new(mixed(t, mixed(t, rgb('#7f8f45'), rgb('#9a9a55'), noise(t, .5, .4, .66)), pattern(t, 'leafy_grass', mp.outputs[0], .7), 1, 'MULTIPLY'), b.inputs['Base Color']); MATS['lawn'] = m
     # the ground: dust, trodden earth and dry grass
     m, t, b, _ = material('ground', tint=False, rough=1, spec=.05); co = t.nodes.new('ShaderNodeTexCoord'); mp = t.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (.28,) * 3; t.links.new(co.outputs['Object'], mp.inputs[0]); uv = mp.outputs[0]
     dust = mixed(t, rgb('#d3bd9b'), rgb('#b89c77'), noise(t, .12, .35, .68)); dust = mixed(t, dust, pattern(t, 'brushed_concrete', uv), 1, 'MULTIPLY'); dust = mixed(t, dust, pattern(t, 'road_damaged', uv, .6), 1, 'MULTIPLY')
@@ -231,6 +250,23 @@ def bricks(g, x, y):
 
 
 # ---------- my things ----------
+def untangle(pts):
+    """In the font, the outline of the G crosses itself in the inner corner. Cuts off such tiny loops, they would show as a dark spot."""
+    n = len(pts)
+    for i in range(n):
+        for j in range(i + 2, min(i + 6, n + i - 1)):
+            a, b, c, d = (Vector(pts[k % n]) for k in (i, i + 1, j, j + 1)); r, s = b - a, d - c; k = r.x * s.y - r.y * s.x; e = c - a
+            if abs(k) < 1e-12: continue
+            t, u = (e.x * s.y - e.y * s.x) / k, (e.x * r.y - e.y * r.x) / k
+            if 1e-6 < t < 1 - 1e-6 and 1e-6 < u < 1 - 1e-6:
+                lost = {q % n for q in range(i + 1, j + 1)}; out = []
+                for q in range(n):
+                    if q not in lost: out.append(pts[q])
+                    if q == i: out.append(tuple(a + r * t))
+                print('cut a loop off at', tuple(a + r * t), flush=True); return untangle(out)
+    return pts
+
+
 def letters():
     k = 7 / L['CAP_HEIGHT']; s = STOPS['home']
     for one in L['LETTERS']:
@@ -242,6 +278,7 @@ def letters():
                 if c[0] == 'Q': a = pts[-1]; pts += [tuple((1 - t) ** 2 * a[j] + 2 * t * (1 - t) * q[j] + t * t * q[2 + j] for j in (0, 1)) for t in [i / 7 for i in range(1, 8)]]
                 else: pts.append((q[0], q[1]))
             if math.dist(pts[0], pts[-1]) < 1e-5: pts.pop()
+            pts = untangle(pts)
             sp = cu.splines.new('POLY'); sp.points.add(len(pts) - 1); sp.use_cyclic_u = True
             for p, (x, y) in zip(sp.points, pts): p.co = ((x + one['x'] - L['WORD_WIDTH'] / 2) * k, y * k, 0, 1)
         o = bpy.data.objects.new('letter', cu); S.collection.objects.link(o)
@@ -304,29 +341,7 @@ def computer_shop(g):
                 for x in (-2.6, 2.6): g.bar('metal', (x, 3.55, 4), (x, 4.3, 0), .06, STEEL)
 
 
-def campus(g):
-    """The About stop stays the white model it is today (see Campus.jsx). Only its flag is added by the website."""
-    wall, slab, glass, grey = rgb('#c3c8ce'), rgb('#d9dbdc'), rgb('#848d9a'), rgb('#7f8690')
-    def house(x, y, w, floors, d):
-        h = floors * 1.35; g.box('white', w, d, h, x, y, 0, wall, 'u')
-        for f in range(floors + 1): g.box('white', w + .36, d + .36, .2, x, y, f * 1.35 - .1, slab)
-        n = round(w / 1.7)
-        for f in range(floors):
-            for c in range(n):
-                for s in (-1, 1): g.quad('white', *[(x - w / 2 + w / n * (c + .5) + q * w / n * .28 * s, y + s * (d / 2 + .04), f * 1.35 + .43 + k) for q, k in ((1, 0), (-1, 0), (-1, .675), (1, .675))], glass)
-    def someone(x, y): g.loft('plain', [(x, y, 0, .4, .4), (x, y, .75, .3, .3)], wall, 10); g.ball('plain', x, y, .89, .34, .34, .34, wall)
-    def bench(x, y): g.box('white', 1.5, .5, .1, x, y, .35, grey); g.box('white', 1.2, .3, .35, x, y, 0, grey)
-    with at_stop(g, 'about'):
-        house(0, 26, 20, 4, 6); house(-13, 19, 6, 3, 13); house(13, 19, 6, 3, 13)
-        for x in (-3, -1.8, -.6, .6, 1.8, 3): g.tube('plain', .22, 4, x, 21.4, .6, slab, 14)
-        for w, d, h, y, z in ((8, 3.4, .7, 21.9, 4.6), (8, 3.6, .2, 21.7, .4), (8.8, 4.6, .2, 21.3, .2), (9.6, 5.6, .2, 20.9, 0), (5, 4, 2.6, 26, 5.4), (5.6, 4.6, .25, 26, 8)): g.box('white', w, d, h, 0, y, z, slab)
-        g.tube('plain', .09, 5.5, 0, 26, 8.2, grey); g.quad('path', (-1.5, 4.5, .02), (1.5, 4.5, .02), (1.5, 18.5, .02), (-1.5, 18.5, .02), rgb('#A9AFB8'))
-        for x in (-11.5, -6.5, 6.5, 11.5): g.ball('plain', x, 7.4, 2.55, 2.1, 2.1, 2.1, slab, 16, 10); g.tube('plain', .1, 1.7, x, 7.4, 0, grey)
-        for x, y in ((-3.4, 12), (3.4, 12), (-3.4, 9), (3.4, 9)): bench(x, y)
-        for x, y in ((-.8, 14), (.5, 15.2), (4.8, 13.5), (-1, 8)): someone(x, y)
-
-
-# ---------- the two stops and the road between them ----------
+# ---------- the stops and the road between them ----------
 U = {'a': [('shop0', 'kirana', ('#2f7a74', '#efe3c2')), ('shutter1', 'tailor', None)], 'b': [('shop1', 'mobile', None), ('shop3', 'sweets', ('#d9a437', '#f2e6c8'))], 'c': [('shop2', 'cloth', ('#4f6f93', '#eee4cb')), ('shutter0', None, None), ('shop0', 'books', None)],
      'd': [('shop1', 'medical', None), ('shutter2', 'hardware', None)], 'e': [('shop3', 'sweets', ('#7a4f86', '#f0e3c0')), ('shop0', 'kirana', None), ('shutter0', 'electric', None)], 'f': [('shop1', 'salon', None)], 'g': [('shop1', 'electric', ('#547a4e', '#efe3c2')), ('shop2', 'tailor', None)]}
 
@@ -345,28 +360,72 @@ def claim(g, w, d, margin=.35):
     TAKEN.append(box); return True
 
 
+LATER = []  # the places of the canteen and the hostel. Houses that would stand there are left out
+def in_the_way(g, d):
+    p = g.stack[-1] @ Vector((0, d / 2, 0))
+    return any(x0 < (m.inverted() @ p).x < x1 and y0 < (m.inverted() @ p).y < y1 for m, x0, x1, y0, y1 in LATER)
+
+
 def house(g, kind, k): 
     d = k.get('d', {'market': 5, 'narrow_house': 7.5, 'flats': 8, 'office': 8, 'corner_block': 8, 'workshop': 8, 'skeleton': 8}.get(kind.__name__, 7))
-    if claim(g, k.get('w', 8), d): kind(g, rnd, **k)
+    if in_the_way(g, d): kind(Geo(), rnd, **k)
+    elif claim(g, k.get('w', 8), d): kind(g, rnd, **k)
     else: print('no room for', kind.__name__, [round(v) for v in g.stack[-1].translation[:2]])
 
 
 def far(g, w, floors):
     p = g.stack[-1].translation
-    if min((Vector((r[0], -r[2], 0)) - p).length for r in ROAD[::5]) > 30 and claim(g, w, 8): far_house(g, w, floors)
+    if min((Vector((r[0], -r[2], 0)) - p).length for r in ROAD[::5]) > 30 and (in_the_way(g, 8) or claim(g, w, 8)): far_house(Geo() if in_the_way(g, 8) else g, w, floors)
 
 
 def a_tree(g, h, wide=.43):
     p = g.stack[-1].translation
     for q in TAKEN:  # not inside a house
         if all((q[(i + 1) % 4] - q[i]).cross(p - q[i]).z > -.2 for i in range(4)): return
-    TREES.append((p.copy(), h, rnd.randrange(3), rnd.uniform(-.5, .5)))
+    one = (p.copy(), h, rnd.randrange(3), rnd.uniform(-.5, .5))
+    if not in_the_way(g, 0): TREES.append(one)
 
 
 TREES = []
 def reserve():
     with at_stop(Geo(), 'ambey-pc', 0, 11) as g: claim(g, 14, 8)
     with at_stop(Geo(), 'about', 0, 11.5) as g: claim(g, 33, 19)
+
+
+def south_side(g):
+    """From behind Jai Ambey Computer to the road after the hostel."""
+    with at_stop(Geo(), 'hostel-canteen', 0, 11) as q: claim(q, 35, 10.5)
+    with at_stop(Geo(), 'hostel-escape', .5, 11) as q: claim(q, 27, 12.5)
+    with at_stop(g, 'hostel-canteen'): college.canteen(g, rnd)
+    with at_stop(g, 'hostel-escape'): college.hostel(g, rnd)
+    canteen_row = [(-20.5, 11.5, market, dict(w=8.4, units=U['g'])), (-17, 25.5, flats, dict(w=10, floors=3, col='#d5cdb6')), (-5.5, 26, brick_house, dict(w=8, floors=3)), (4.5, 25.5, flats, dict(w=10, floors=4, col='#c9d2c9', col2='#8f9f9b')), (15.5, 26, shop_house, dict(w=8, floors=3, col='#e3c48f', units=U['d'])), (25.5, 25, office, dict(w=9, floors=4)),
+                   (-12, 41, narrow_house, dict(w=6, floors=4, col='#b9a5b5')), (-1, 41, skeleton, dict(w=9, floors=4)), (10, 41, flats, dict(w=11, floors=5, col='#dfc39a')), (22, 42, bungalow, dict(w=8, col='#c9d4c2')), (32, 41, shop_house, dict(w=9, floors=4, col='#dcae8c', units=U['b']))]
+    for a, i, kind, k in canteen_row:
+        with at_stop(g, 'hostel-canteen', a, i, rnd.uniform(-.03, .03)): house(g, kind, k)
+    hostel_row = [(-19, 12, shop_house, dict(w=8, floors=3, col='#cdd3bd', units=U['g'])), (-14, 29, flats, dict(w=10, floors=4, col='#e4d4b4')), (-3, 29, narrow_house, dict(w=6, floors=4, col='#8fb0a6')), (5.5, 28, brick_house, dict(w=8, floors=4)), (16, 28, flats, dict(w=10, floors=4, col='#d9b99a', col2='#8a7a62')), (18.5, 11.5, corner_block, dict(w=7.6, floors=3, col='#e6d3a8', units=U['a'])), (27.5, 12, shop_house, dict(w=8, floors=3, col='#d3b7a6', units=U['c'][:2])), (27, 28, office, dict(w=9, floors=5)), (37, 12, bungalow, dict(w=7.5)), (38, 28, flats, dict(w=10, floors=4, col='#dfc8a0')),
+                  (-9, 45, office, dict(w=9, floors=5)), (2, 45, shop_house, dict(w=9, floors=4, col='#dcc28c', units=U['d'])), (13, 45, flats, dict(w=11, floors=5, col='#cfc7ae')), (25, 45, skeleton, dict(w=9, floors=5)), (36, 45, flats, dict(w=10, floors=5, col='#d8cdb5'))]
+    for a, i, kind, k in hostel_row:
+        with at_stop(g, 'hostel-escape', a, i, rnd.uniform(-.03, .03)): house(g, kind, k)
+    for stop, row in (('hostel-canteen', (57, 68)), ('hostel-escape', (61, 74))):
+        for i in row:
+            for a in range(-28, 62, 11):
+                w, fl = rnd.uniform(7.5, 9.5), rnd.randint(3, 6)
+                with at_stop(g, stop, a + rnd.uniform(-1, 1), i): far(g, w, fl)
+    for stop, a, i, h in (('hostel-canteen', -15.5, 13.5, 5.2), ('hostel-canteen', 14.5, 18, 6.2), ('hostel-canteen', 19.5, 12.5, 5.2), ('hostel-canteen', -11, 23, 6), ('hostel-canteen', 10, 23.5, 6), ('hostel-canteen', 24, 8.6, 4.8), ('hostel-escape', -13.3, 9, 5), ('hostel-escape', 11.3, 18.5, 6.5), ('hostel-escape', -11.5, 19, 6), ('hostel-escape', 13.4, 7.2, 4.6), ('hostel-escape', 10.5, 26, 6), ('hostel-escape', 23, 24, 6), ('hostel-escape', -24, 9, 5), ('hostel-escape', -8, 42, 6.5), ('hostel-escape', 31, 42, 6.5)):
+        with at_stop(g, stop, a, i): a_tree(g, h)
+    for m in (186, 203, 236, 252):
+        with by_road(g, m, 4.05): lamp(g, 0, 0)
+    for m, i, t, k, q in ((183, 3.5, 1.57, 'man', .6), (190, 3.4, -1.57, 'saree', .4), (196, 3.5, 1.57, 'kurta', .5), (211, 3.4, -1.57, 'man', .6), (228, 3.5, 1.57, 'man', .6), (233, 3.4, 1.4, 'saree', .4), (246, 3.5, -1.57, 'kurta', .5)):
+        with by_road(g, m, i): person(g, rnd, 0, 0, t, k, q, rnd.choice(['#e8e2d3', '#5d7f99', '#c9a24a', '#6d8b62']), low='#8a5d86' if k == 'saree' else None)
+    forecourt(g, 185, 203, 4.3, 9); forecourt(g, 232, 262, 4.3, 11.5)
+    with by_road(g, 196, 7.4): cart(g, rnd, 0, 0, .1)
+    with by_road(g, 241, 6.8): rickshaw(g, 0, 0, .1)
+    with by_road(g, 247, 8): clutter(g, 0, 0)
+    with at_stop(g, 'hostel-escape'): 
+        here = lambda *a: g.stack[-1] @ on_wall(*a)
+        canteen_pole, end = wires(g, [(-36, 9.6), (-25, 10), (-13.8, 9.4)], 1); service(g, end, here(-7.8, 15.0, 6.9, -math.pi / 2))
+        start, end = wires(g, [(14, 8.9), (23.2, 10.0), (33, 10.4)], 1); service(g, start, here(7.8, 15.0, 6.9, math.pi / 2)); service(g, end, here(33.25, 13.2, 4.6, -math.pi / 2))
+    with at_stop(g, 'hostel-canteen'): service(g, canteen_pole, g.stack[-1] @ on_wall(3.6, 16.2, 3.4, math.pi / 2))
 
 
 def home_side(g):
@@ -399,14 +458,21 @@ def home_side(g):
 
 
 def wires(g, places, trafo=-1):
-    """Poles at these places with wires between them."""
-    last = None
+    """Poles at these places with wires between them. Returns where the wires of the first and the last pole start."""
+    last = None; first = None
     for i, (a, b) in enumerate(places):
         ends = pole(g, a, b, math.pi / 2, i == trafo); g.stack.append(Matrix())
         if last: [wire(g, p, q, rnd.uniform(.35, .7)) for p, q in zip(last, ends)]
-        g.stack.pop(); last = ends
+        g.stack.pop(); last = ends; first = first or ends
+    return first, last
 
 
+def on_wall(x, y, z, turn):
+    """A place on a wall. turn = where the wall looks: 0 = street, pi / 2 = right, -pi / 2 = left, pi = back."""
+    return Matrix.Translation((x, y, z)) @ Matrix.Rotation(turn, 4, 'Z')
+
+
+LOOSE = {}  # poles that still need a wire to a house of another row
 def ambey_side(g):
     computer_shop(g)
     row = [(-13.2, 11.4, shop_house, dict(w=8, d=7, floors=3, col='#dcb784', units=U['b'])), (10.6, 11.4, narrow_house, dict(w=5.2, col='#8fb0a6', units=U['f'], floors=3)), 
@@ -433,7 +499,9 @@ def ambey_side(g):
         for a, i, t, c in ((-5.6, 6.6, 1.35, '#4f7a8c'), (-4.5, 6.5, 1.45, '#d9d4c6'), (-3.4, 6.6, 1.3, '#39424b'), (5.4, 6.7, 1.4, '#5f8a78'), (12.6, 7.6, 1.5, '#8b8f93')): scooter(g, a, i, t, c)
         tea_stall(g, rnd, -10.6, 7.1, .06); cart(g, rnd, 9.3, 7.2, -.1); rickshaw(g, 17.2, 6.6, .12)
         for a, i, t, k, q in ((3.1, 7.6, .5, 'man', 0), (3.9, 7.3, -1.0, 'saree', 0), (-.6, 8.2, 2.9, 'kurta', .3), (9.0, 6.1, 3.0, 'saree', 0), (14.6, 7.4, .9, 'man', .6), (20, 7.8, 0, 'kurta', .2)): person(g, rnd, a, i, t, k, q, low=rnd.choice(['#8a5d86', '#3e7f80', '#c2873a']) if k == 'saree' else None)
-        wires(g, [(-19, 12.2), (-8.9, 10.2), (7.3, 10.8), (15.6, 13.6)], 3); clutter(g, 13.6, 10.2, -.1); clutter(g, -16, 10.3)
+        here = lambda *a: g.stack[-1] @ on_wall(*a)
+        start, end = wires(g, [(-19, 9.7), (-8.9, 10.2), (7.3, 10.8)]); service(g, start, here(-17.2, 13.2, 6.2, -math.pi / 2)); service(g, end, here(8.0, 12.2, 5.3, -math.pi / 2), 2)
+        LOOSE['salon'] = wires(g, [(15.6, 13.6)], 0)[0]; service(g, LOOSE['salon'], here(13.2, 13.9, 6.0, math.pi / 2)); clutter(g, 13.6, 10.2, -.1); clutter(g, -16, 10.3)
 
 
 PARKED = [('home', -5.2, 20.3, .02, '#5d7486'), ('home', 20.8, 21, 0, '#dddcd6'), ('road', 139, 6.4, 0, '#dcdcd6'), ('road', 96.6, 3.47, 0, '#55708a')]
@@ -442,7 +510,7 @@ def parked_places():
 
 
 def between(g):
-    """The road between the two stops, past the white campus."""
+    """The road beside the college."""
     for m, i, h in ((31, 7.5, 5), (36.5, 9, 5.6), (41, 7, 4.8), (82.5, 8.2, 5.4), (87, 11, 6), (90.5, 7, 4.9), (93, 13, 5.8), (38, 15, 6), (84, 17, 6)):
         with by_road(g, m, i): a_tree(g, h)
     for m, i, t, k, q in ((33, 3.5, 1.57, 'man', .6), (47, 3.4, -1.57, 'saree', .4), (71, 3.5, 1.57, 'kurta', .6), (88, 3.4, -1.57, 'man', .6)):
@@ -454,21 +522,47 @@ def between(g):
 
 
 def world():
-    """Both parts of the city: 'home' is needed for the first view, 'shop' (with the campus) is loaded after it."""
+    """The parts of the city: 'home' is needed for the first view, 'shop' (with the college) is loaded right after it, 'south' (canteen and hostel) later."""
     make_materials(); m, t, b, _ = material('sign', rough=.45, spec=.3, tint=False); img = picture(t, os.path.join(HERE, 'sheet.png')); t.links.new(img.outputs[0], b.inputs['Base Color']); t.links.new(img.outputs[0], b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = .16; MATS['sign'] = m
-    reserve(); home, shop = Geo(), Geo(); street(home, -95, 40); home_side(home); first = len(TREES); street(shop, 40, 206); ambey_side(shop); campus(shop); between(shop)
+    reserve(); home, shop, south = Geo(), Geo(), Geo(); street(home, -95, 40); home_side(home); first = len(TREES); home_places = len(TAKEN)
+    for name, x0, x1, y0, y1 in (('hostel-canteen', -21, 48, 3, 62), ('hostel-escape', -32, 20, 3, 42)): LATER.append((at_stop(Geo(), name).stack[-1], x0, x1, y0, y1))  # from here on: Home stays as it is
+    street(Geo(), 40, 206); ambey_side(shop); between(shop)
+    with own_chance(21): street(shop, 40, 149.7999)
+    with own_chance(22), at_stop(shop, 'about'): college.college(shop, rnd)
+    for a, i, h in ((-16.6, 10.5, 4.6), (-8.4, 14.6, 3.8), (8.2, 9.2, 3.9), (12.6, 9.8, 4.4), (-18.5, 15, 5.6), (19, 17, 6), (-7, 32, 6.5), (8, 33, 6.5)):
+        with at_stop(shop, 'about', a, i): a_tree(shop, h)
+    LATER.clear()
+    with own_chance(24):  # the houses behind the college
+        for a, i, kind, k in ((-27, 36, flats, dict(w=10, floors=4, col='#dfc39a')), (-15.5, 37, brick_house, dict(w=8, floors=4)), (-5, 37, narrow_house, dict(w=6, floors=4, col='#b9a5b5')), (4, 37, shop_house, dict(w=9, floors=4, col='#c9d2c9', units=U['d'])), (15, 37, flats, dict(w=10, floors=4, col='#e0c7a0')), (-21, 50, office, dict(w=9, floors=5)), (-9, 50, flats, dict(w=11, floors=5, col='#d9b99a')), (3, 50, skeleton, dict(w=9, floors=5)), (14, 50, office, dict(w=9, floors=4, col='#cfc7ae'))):
+            with at_stop(shop, 'about', a, i, rnd.uniform(-.03, .03)):
+                behind = a in (4, 15); shop.dirt = .25 if behind else 1; house(shop, kind, k)  # the canteen sees these two from behind
+                if behind:
+                    with own_chance(25): back_side(shop, rnd, k['w'], 8 if a == 15 else 7, 4 if a == 15 else 3, .3 if a == 15 else 2.85, ('win0', 'win2') if a == 15 else ('win1', 'win0'))
+                if a == 15: service(shop, LOOSE['salon'], shop.stack[-1] @ on_wall(5, 7.0, 7.85, math.pi / 2))
+                shop.dirt = 1
+    second = len(TREES)
+    del TAKEN[:home_places]  # the houses around Home can't be seen from there any more
+    with own_chance(26): street(south, 149.8, 268)
+    with own_chance(23): street(Geo(), 150, 268); south_side(south)  # the first one only keeps the houses as they are
     kinds = []
     for seed, cell in ((3, 'leaf0'), (8, 'leaf1'), (21, 'leaf0')): g = Geo(); tree(g, random.Random(seed), 5.5, 2.4, cell); kinds.append(g)
-    return home, shop, kinds, first
+    return home, shop, south, kinds, first, second
 
 
 def main():
-    home, shop, kinds, _ = world(); metres = STOPS[VIEW]['progress'] * L['ROAD_LENGTH']; build(home, 'home'); build(shop, 'shop'); letters()
+    home, shop, south, kinds, first, _ = world(); metres = STOPS[VIEW]['progress'] * L['ROAD_LENGTH']; SOUTH = VIEW in ('hostel-canteen', 'hostel-escape')
+    if not SOUTH: build(home, 'home'); letters()
+    if VIEW == 'hostel-escape':
+        with at_stop(south, 'hostel-escape', 4.3, 9): college.warden(south, rnd); college.torch_light(south, (-4.9, 1.2))
+    if VIEW == 'about':  # on the website this flag waves
+        with at_stop(shop, 'about', 0, 26): shop.face('red', [(.05, 0, 11.5), (1.2, .12, 11.55), (2.3, -.1, 11.45), (3.45, .06, 11.5), (3.45, .06, 13.5), (2.3, -.1, 13.45), (1.2, .12, 13.55), (.05, 0, 13.5)], [(0, 0)] * 8)
+    build(shop, 'shop')
+    if SOUTH or VIEW == 'ambey-pc': build(south, 'south')
     for i, k in enumerate(kinds):
         parts = build(k, f'tree{i}')
         for o in parts:
             o.hide_render = True
-            for p, h, kind, turn in TREES:
+            for p, h, kind, turn in TREES[first if SOUTH else 0:]:
                 if kind == i: c = o.copy(); S.collection.objects.link(c); c.hide_render = False; c.matrix_world = Matrix.Translation(p) @ Matrix.Rotation(turn, 4, 'Z') @ Matrix.Scale(h / 5.5, 4)
     g = Geo(); g.face('ground', [(-400, -400, 0), (400, -400, 0), (400, 400, 0), (-400, 400, 0)], [(0, 0)] * 4); build(g, 'ground')
     p, a = road_point(metres + 1.5, -1.15, .03); car(car_parts('car.glb'), car_materials('#c90a03', 'my'), p, a, .67)

@@ -1,8 +1,10 @@
 """Bakes the light and writes the raw parts that pack.mjs turns into the files of the website.
-blender -b --python bake.py -- bake <folder> [samples] [faces,corners,things,ground,home,shop]   (the last one: only bake these again)
+blender -b --python bake.py -- bake <folder> [samples] [home,shop,south,faces,corners,things,letters,ground]   (the last one: only bake these again)
   tiles, sheet  = big flat faces: get a place on the light map
   path, road, ground = lie on the ground: share one map of the ground, seen from above
-  everything else = the light is stored in the corners of the shapes"""
+  everything else = the light is stored in the corners of the shapes
+The city has three parts: home, shop (with the college) and south (canteen and hostel). In the south the sun stands in another
+place. The shop can be seen from both sides, so it gets a second light map ("-later") for that sun."""
 import json, math, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -13,11 +15,14 @@ import time
 START = time.time()
 def say(*a): print(f'[{time.time() - START:5.1f}]', *a, flush=True)
 
-FOLDER = ARGS[1]; BAKE_SAMPLES = int(ARGS[2]) if len(ARGS) > 2 else 64; WHAT = ARGS[3].split(',') if len(ARGS) > 3 else ['faces', 'corners', 'things', 'ground']; ONLY = [c for c in ('home', 'shop') if c in WHAT] or ['home', 'shop']; os.makedirs(FOLDER, exist_ok=True)
-MAPPED = ('plaster', 'brick', 'concrete', 'paving', 'window', 'sign', 'white', 'sheet'); CUT = {'rail0', 'rail1'}; SPILL = {'stain', 'crack', 'manhole'}
-GROUND = {'home': (-102, 46, -62, 82), 'shop': (36, 128, -62, 82)}  # x from, to, z from, to (website directions)
+FOLDER = ARGS[1]; BAKE_SAMPLES = int(ARGS[2]) if len(ARGS) > 2 else 64; WISH = ARGS[3].split(',') if len(ARGS) > 3 else []; ALL = ['home', 'shop', 'south']; ONLY = [c for c in ALL if c in WISH] or ALL; WHAT = [w for w in WISH if w not in ALL] or ['faces', 'corners', 'things', 'ground']; os.makedirs(FOLDER, exist_ok=True)
+MAPPED = ('plaster', 'brick', 'concrete', 'paving', 'window', 'sign', 'white', 'sheet'); CUT = {'rail0', 'rail1', 'spokes', 'clock'}; SPILL = {'stain', 'crack', 'manhole'}
+GROUND = {'home': (-102, 46, -62, 82), 'shop': (36, 128, -62, 82), 'south': (-72, 76, -76, 10)}  # x from, to, z from, to (website directions)
 LIGHT_MAX, GROUND_MAX = 3.0, 1.5
 CAMS = np.array([[p[2], -p[4], p[3]] for p in L['path']]); PHASE = np.array([p[0] for p in L['path']])
+SEEN_FROM = {'home': (-1, .26), 'shop': (.012, .425), 'south': (.245, .56)}  # the piece of the lap where a part is on the screen
+TOGETHER = {'home': ('home', 'shop'), 'shop': ('home', 'shop', 'south'), 'later': ('shop', 'south'), 'south': ('shop', 'south')}  # what throws shadows on it
+def cams_of(name): a, b = SEEN_FROM[name]; return CAMS[(PHASE >= a) & (PHASE <= b)]
 
 
 def cell_of(uvs):
@@ -40,6 +45,7 @@ def seen(faces, tree, cams):
         if faces.mat in ('leaf',) or faces.cell[i] in CUT or faces.cell[i] == 'grass': facing[:] = True; n = d[0] / np.linalg.norm(d[0]) * .3
         if not facing.any(): continue
         spots = [mid] + [mid + (x - mid) * .86 for x in p] + ([mid + (p[k] + p[(k + 1) % len(p)] - 2 * mid) * .43 for k in range(len(p))] if size > .6 else []); spots = [Vector(s + n * .03) for s in spots]
+        if size > .1: spots += rim(p, mid, n)  # of a slab under a wall only a narrow edge can be seen
         idx = [k for k in np.argsort(np.linalg.norm(d, axis=1)) if facing[k]]
         for k in idx:
             for s in spots:
@@ -47,6 +53,33 @@ def seen(faces, tree, cams):
                 if tree.ray_cast(s, way, way.length)[0] is None: keep[i] = True; break
             if keep[i]: break
     return keep
+
+
+def rim(p, mid, n):
+    """Points close to the edge of a face."""
+    out = []
+    for k in range(len(p)):
+        for t in (.02, .25, .5, .75): x = p[k] + (p[(k + 1) % len(p)] - p[k]) * t; way = mid - x; far_ = np.linalg.norm(way); out.append(Vector(x + way * min(.035 / max(far_, 1e-6), .5) + n * .01))
+    return out
+
+
+def fill(img, times):
+    """Black dots beside something that stands there get the colour of the dots next to them."""
+    img = img.copy()
+    for _ in range(times):
+        empty = img.max(2) < .004; total = np.zeros_like(img); count = np.zeros(empty.shape, np.float32)
+        for move, axis in ((1, 0), (-1, 0), (1, 1), (-1, 1)): good = np.roll(~empty, move, axis); total += np.roll(img, move, axis) * good[:, :, None]; count += good
+        new = empty & (count > 0); img[new] = total[new] / count[new][:, None]
+    return img
+
+
+def low_first(part):
+    """Where two paths lie on each other, the upper one has to be baked last."""
+    v, f, u, c, n, r = part; order = sorted(range(len(f)), key=lambda i: np.mean([v[k][2] for k in f[i]])); out = ([], [], [], [], [], [])
+    for i in order:
+        q = list(f[i]); k = len(out[0]); out[0].extend(v[x] for x in q); out[1].append(tuple(range(k, k + len(q)))); out[5].append(r[i])
+        for a, b in ((2, u), (3, c), (4, n)): out[a].extend(b[x] for x in q)
+    return out
 
 
 def pack(sizes, width):
@@ -92,8 +125,7 @@ def smooth_noise(img, used):
     return np.clip(img, lo, hi)
 
 
-OLD = json.load(open(os.path.join(FOLDER, 'parts.json'))) if len(ARGS) > 3 else {'meshes': [], 'images': {}}
-META = {**OLD, 'groundArea': GROUND, 'lightMax': LIGHT_MAX, 'groundMax': GROUND_MAX}
+META = {'meshes': [], 'images': {}, 'groundArea': GROUND, 'lightMax': LIGHT_MAX, 'groundMax': GROUND_MAX}
 def write(chunk, name, **arrays):
     entry = {'chunk': chunk, 'name': name, 'parts': {}}
     for k, a in arrays.items(): a = np.ascontiguousarray(a); file = f'{chunk}-{name}-{k}.bin'; a.tofile(os.path.join(FOLDER, file)); entry['parts'][k] = [file, str(a.dtype), a.shape[1] if a.ndim > 1 else 1]
@@ -140,37 +172,42 @@ def take(faces, keep):
 
 
 def main():
-    home, shop, kinds, first = world(); MATS['helper'] = solid('helper'); chunks = {'home': home, 'shop': shop}; objects = {}
-    for name, g in chunks.items(): objects[name] = {o.name.split('-')[1]: o for o in build(g, name)}
-    before = set(bpy.data.objects); letters(); word = [o for o in bpy.data.objects if o not in before]
+    home, shop, south, kinds, first, second = world(); MATS['helper'] = solid('helper'); chunks = {'home': home, 'shop': shop, 'south': south}; objects = {}; part_of = lambda n: ALL[(n >= first) + (n >= second)]; standing = []  # (object, its part)
+    for g in chunks.values(): g.parts['path'] = low_first(g.parts['path'])
+    for name, g in chunks.items(): objects[name] = {o.name.split('-')[1]: o for o in build(g, name)}; standing += [(o, name) for o in objects[name].values()]
+    before = set(bpy.data.objects); letters(); word = [o for o in bpy.data.objects if o not in before]; standing += [(o, 'home') for o in word]
     for i, k in enumerate(kinds):
         for o in build(k, f'tree{i}'):
             o.hide_render = True
-            for p, h, kind, turn in TREES:
-                if kind == i: c = o.copy(); S.collection.objects.link(c); c.hide_render = False; c.matrix_world = Matrix.Translation(p) @ Matrix.Rotation(turn, 4, 'Z') @ Matrix.Scale(h / 5.5, 4)
+            for n, (p, h, kind, turn) in enumerate(TREES):
+                if kind == i: c = o.copy(); standing.append((c, part_of(n))); S.collection.objects.link(c); c.hide_render = False; c.matrix_world = Matrix.Translation(p) @ Matrix.Rotation(turn, 4, 'Z') @ Matrix.Scale(h / 5.5, 4)
     # parked cars: a light version of my car model
     source = car_parts('police.glb'); before = set(bpy.data.objects); spots = list(parked_places())
     for i, (m, c) in enumerate(spots): car(source, car_materials(c, f'p{i}'), m.translation, m.to_euler().z, .621)
     cars = [o for o in bpy.data.objects if o not in before]; light(); R = S.render; R.engine = 'CYCLES'; use_gpu()
+    def show(name):
+        """Only the parts that are on the screen together with this one, and its sun."""
+        for o, part in standing: o.hide_render = part not in TOGETHER[name]
+        bpy.data.objects['sun'].rotation_euler = (SUN_SOUTH if name in ('later', 'south') else SUN).to_track_quat('Z', 'Y').to_euler()
     # ---------- which faces can be seen from the road? ----------
-    solidv, solidf = [], []
-    for g in chunks.values():
+    trees_, plans = {}, {}
+    for name in ALL:
+        solidv, solidf = [], []
+        for other in TOGETHER['later' if name == 'shop' else name]:
+            for mat, part in chunks[other].parts.items():
+                if mat in ('leaf', 'wire', 'glass', 'clear', 'sheet'): continue
+                for q in part[1]: k = len(solidv); solidv += [part[0][i] for i in q]; solidf.append(tuple(range(k, k + len(q))))
+        trees_[name] = BVHTree.FromPolygons(solidv, solidf); say(name, 'solid faces', len(solidf))
+    for name in ONLY if 'faces' in WHAT or 'corners' in WHAT else ():
+        g = chunks[name]; tree = trees_[name]; cams = cams_of(name)[::2]; total = kept = 0
         for mat, part in g.parts.items():
-            if mat in ('leaf', 'wire', 'glass'): continue
-            for q, u in zip(part[1], range(len(part[1]))):
-                if mat == 'sheet': continue
-                k = len(solidv); solidv += [part[0][i] for i in q]; solidf.append(tuple(range(k, k + len(q))))
-    tree = BVHTree.FromPolygons(solidv, solidf); say('solid faces', len(solidf)); plans = {}
-    for name, g in chunks.items():
-        cams = CAMS[(PHASE <= .26) if name == 'home' else (PHASE >= .012)][::2]; total = kept = 0
-        for mat, part in g.parts.items():
-            if mat in ('road', 'path'): continue
+            if mat in ('road', 'path', 'lawn', 'clear'): continue
             F_ = Faces(part, mat); keep = np.ones(len(F_.f), bool) if mat == 'wire' else seen(F_, tree, cams); plans[name, mat] = (F_, keep); total += len(keep); kept += keep.sum()
         say(name, 'faces that can be seen', kept, 'of', total)
     if 'faces' in WHAT:
         # ---------- the light map of each part ----------
         for name in ONLY:
-            cams = CAMS[(PHASE <= .26) if name == 'home' else (PHASE >= .012)]; boxes, owner = [], []
+            cams = cams_of(name); boxes, owner = [], []; show(name)
             for mat in MAPPED:
                 if (name, mat) not in plans: continue
                 F_, keep = plans[name, mat]
@@ -192,7 +229,8 @@ def main():
                     if (mat, i) in spot: data[k:k + len(q)] = corners(F_.v[list(q)], spot[mat, i], side, height, 0)
                     k += len(q)
                 uv.data.foreach_set('uv', data.reshape(-1)); o.data.uv_layers.active = uv; targets.append(o)
-            bake_image(targets, image, margin=2); got = smooth_noise(pixels(image)[:, :, :3], None); say(name, 'light baked', got.max(), np.median(got)); dirt = bake_dirt([objects[name][m] for m in DIRT if m in MAPPED and (name, m) in plans], (side, height)); say(name, 'dirt', dirt.min(), dirt.mean()); got = got * dirt; save(name + '-light', got, LIGHT_MAX)
+            bake_image(targets, image, margin=2); got = fill(smooth_noise(pixels(image)[:, :, :3], None), 3); say(name, 'light baked', got.max(), np.median(got)); dirt = bake_dirt([objects[name][m] for m in DIRT if m in MAPPED and (name, m) in plans], (side, height)); say(name, 'dirt', dirt.min(), dirt.mean()); save(name + '-light', got * dirt, LIGHT_MAX)
+            if name == 'shop': show('later'); bake_image(targets, image, margin=2); save('shop-light-later', half(fill(smooth_noise(pixels(image)[:, :, :3], None), 3) * dirt), LIGHT_MAX); say('shop, second sun')
             for mat in MAPPED:
                 if (name, mat) not in plans: continue
                 F_, keep = plans[name, mat]; keep = np.array([(mat, i) in spot for i in range(len(F_.f))]); t = take(F_, keep)
@@ -204,8 +242,8 @@ def main():
                 rows = np.concatenate([v, u, c, lit], 1); a, b = joined(rows); write(name, mat, position=web(v[a]), uv=u[a].astype(np.float32), tint=c[a].astype(np.float32), light=lit[a].astype(np.float32), index=b[fans(f)].astype(np.uint32))
     if 'corners' in WHAT:
         # ---------- light in the corners: small things, railings, stains, plants ----------
-        for name, g in chunks.items():
-            groups = {'small': [], 'cut': [], 'spill': [], 'grass': []}
+        for name in ONLY:
+            g = chunks[name]; show(name); groups = {'small': [], 'cut': [], 'spill': [], 'grass': []}
             for (n, mat), (F_, keep) in plans.items():
                 if n != name or mat in MAPPED and mat != 'sheet': continue
                 kind = np.array(['cut' if c in CUT else 'spill' if c in SPILL else 'grass' if c == 'grass' else 'cut' if mat == 'leaf' else 'small' for c in F_.cell]) if F_.cell else None
@@ -221,28 +259,35 @@ def main():
                 centre = np.concatenate([np.repeat(v[list(q)].mean(0)[None], len(q), 0) for q in f]); got = corner_light(helper(f'{name}-{w}', centre + (v - centre) * (.94 if w == 'small' else .8) + normals * push, f, normals)); shine = np.concatenate([np.full(len(p[1]), SHINE.get(p[0], 0)) for p in parts])
                 colour = np.clip(c * got + shine[:, None] * np.array(HAZE_COLOR) * .5, 0, LIGHT_MAX); colour = np.round(np.sqrt(colour / LIGHT_MAX), 3) if w != 'spill' else np.round(np.sqrt(np.clip(got, 0, LIGHT_MAX) / LIGHT_MAX), 3); rows = np.concatenate([v, colour] + ([u] if w != 'small' else []), 1); a, b = joined(rows); extra = {} if w == 'small' else {'uv': u[a].astype(np.float32)}
                 write(name, w, position=web(v[a]), colour=colour[a].astype(np.float32), index=b[fans(f)].astype(np.uint32), **extra)
+            if 'clear' in g.parts: v, f, u, c, n, r = g.parts['clear']; v = np.array(v); normals = shading(v, f, r); a, b = joined(np.concatenate([v, normals], 1)); write(name, 'clear', position=web(v[a]), normal=web(normals[a]), index=b[fans(f)].astype(np.uint32))
             if groups['grass']:  # one shape, many places
                 tufts = [(p[1][k:k + 4]) for p in groups['grass'] for k in range(0, len(p[1]), 4)]; spots_ = {}
                 for q in tufts: mid = (q[0] + q[1]) / 2; spots_.setdefault(tuple(np.round(mid, 2)), (mid, np.linalg.norm(q[1] - q[0]), math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0])))
                 pts = list(spots_.values()); v = []; f = []
                 for i, (mid, w, a) in enumerate(pts): v += [mid + np.array(d) + (0, 0, .08) for d in ((-.1, -.1, 0), (.1, -.1, 0), (.1, .1, 0), (-.1, .1, 0))]; f.append((4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 3))
                 got = corner_light(helper(name + '-grass', np.array(v), f), 64).reshape(-1, 4, 3).mean(1); META[name + 'Grass'] = [[round(float(x), 3) for x in (m[0], m[2], -m[1], w, a, *np.sqrt(np.clip(l / LIGHT_MAX, 0, 1)))] for (m, w, a), l in zip(pts, got)]; say(name, 'grass', len(pts))
+        if 'south' in ONLY:  # the guard walks, so he is a model of his own. He is stored as if he stood at 0, 0
+            show('south'); g = Geo(); at_stop(g, 'hostel-escape', 4.3, 9); place = g.stack[-1].copy(); college.warden(g, rnd); own = build(g, 'warden'); vs, fs, cs, rs = [], [], [], []; k = 0
+            for mat, (v, f, u, c, n, r) in g.parts.items(): vs += v; fs += [tuple(x + k for x in q) for q in f]; k += len(v); cs.append(np.ones((len(v), 3)) * glow(mat, np.array(c)[:, :3])); rs += r
+            v = np.array(vs); normals = shading(v, fs, rs); got = corner_light(helper('warden-light', v + normals * .012, fs, normals)); colour = np.round(np.sqrt(np.clip(np.concatenate(cs) * got, 0, LIGHT_MAX) / LIGHT_MAX), 3); back = place.inverted(); v = np.array([(back @ Vector(p))[:] for p in v]); a, b = joined(np.concatenate([v, colour], 1)); write('south', 'warden', position=web(v[a]), colour=colour[a].astype(np.float32), index=b[fans(fs)].astype(np.uint32))
+            for o in own: o.hide_render = True
     if 'things' in WHAT:
         # ---------- parked cars, trees, letters ----------
-        for chunk in ('home', 'shop'):
-            vs, fs, cs, rs = [], [], [], []; k = 0
+        for chunk in ONLY:
+            show(chunk); vs, fs, cs, rs = [], [], [], []; k = 0
             for i, o in enumerate(cars):
-                if (o.matrix_world.translation.x > 46) != (chunk == 'shop'): continue
+                if ('shop' if o.matrix_world.translation.x > 46 else 'home') != chunk: continue
                 d = o.modifiers.new('less', 'DECIMATE'); d.ratio = .2 if len(o.data.polygons) > 3000 else .3; me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); m = o.matrix_world
                 for p in me.polygons:
                     mat = o.data.materials[p.material_index]; col = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value[:3]; vs += [(m @ me.vertices[x].co)[:] for x in p.vertices]; fs.append(tuple(range(k, k + len(p.vertices)))); k += len(p.vertices); cs += [col] * len(p.vertices); rs.append(True)
                 o.modifiers.remove(d)
-            v, c = np.array(vs), np.array(cs); normals = shading(v, fs, rs); cams = CAMS[::4]; ok = [((cams - v[list(q)].mean(0)) @ np.cross(v[q[1]] - v[q[0]], v[q[2]] - v[q[0]]) > 0).any() for q in fs]
+            if not vs: continue
+            v, c = np.array(vs), np.array(cs); normals = shading(v, fs, rs); cams = cams_of(chunk)[::4]; ok = [((cams - v[list(q)].mean(0)) @ np.cross(v[q[1]] - v[q[0]], v[q[2]] - v[q[0]]) > 0).any() for q in fs]
             got = corner_light(helper(chunk + '-cars', v + normals * .03, fs, normals)); up = np.clip(normals[:, 2:3], 0, 1); colour = np.round(np.sqrt(np.clip(c * got + .06 * up, 0, LIGHT_MAX) / LIGHT_MAX), 2); a, b = joined(np.concatenate([np.round(v, 2), colour], 1)); corner = np.concatenate([[x for j in range(1, len(q) - 1) for x in (q[0], q[j], q[j + 1])] for q, yes in zip(fs, ok) if yes]); write(chunk, 'cars', position=web(v[a]), colour=colour[a].astype(np.float32), index=b[corner].astype(np.uint32))
-        hidden = [o for o in S.collection.objects if not o.hide_render and o.type in ('MESH', 'CURVE')]
+        show('home'); hidden = [o for o in S.collection.objects if not o.hide_render and o.type in ('MESH', 'CURVE')]
         for o in hidden: o.hide_render = True
         floor = Geo(); floor.face('concrete', [(-40, -40, 0), (40, -40, 0), (40, 40, 0), (-40, 40, 0)], [(0, 0)] * 4, rgb('#c4ab86')); build(floor, 'floor')
-        for i, k in enumerate(kinds):  # every kind of tree is baked once, alone in the sun
+        for i, k in enumerate(kinds if 'home' in ONLY else ()):  # every kind of tree is baked once, alone in the sun
             alive = [o for o in bpy.data.objects if o.name.startswith(f'tree{i}-') and o.matrix_world.is_identity][:2]
             for o in alive: o.hide_render = False
             for mat, part in k.parts.items():
@@ -253,21 +298,38 @@ def main():
         next(o for o in bpy.data.objects if o.name.startswith('floor-')).hide_render = True
         META['trees'] = []
         for n, (p, h, kind, turn) in enumerate(TREES):
-            sun = np.mean([tree.ray_cast(p + Vector((0, 0, h * z)), SUN)[0] is None for z in (.45, .6, .75, .9)]); META['trees'].append([round(float(x), 3) for x in (p.x, 0, -p.y, h / 5.5, turn, kind, .62 + .38 * sun, 0 if n < first else 1)])
-        bake_letters(word)
+            part = part_of(n); there = SUN_SOUTH if part == 'south' else SUN; sun = np.mean([trees_[part].ray_cast(p + Vector((0, 0, h * z)), there)[0] is None for z in (.45, .6, .75, .9)])
+            if part == 'south': turn += math.atan2(SUN_SOUTH.y, SUN_SOUTH.x) - math.atan2(SUN.y, SUN.x)  # the sunny side of the baked tree looks at the other sun
+            META['trees'].append([round(float(x), 3) for x in (p.x, 0, -p.y, h / 5.5, turn, kind, .62 + .38 * sun, ALL.index(part))])
+    if 'home' in ONLY and ('things' in WHAT or 'letters' in WHAT): standing = [x for x in standing if x[0] not in word]; show('home'); bake_letters(word)
     if 'ground' in WHAT:
         # ---------- the map of the ground ----------
-        for name, (x0, x1, z0, z1) in GROUND.items():
-            scale = 13.5; size = [round((x1 - x0) * scale), round((z1 - z0) * scale)]; image = bpy.data.images.new(name + '-ground', *size, alpha=True, float_buffer=True); g = Geo(); g.face('ground', [(x0 - 60, -z1 - 60, 0), (x1 + 60, -z1 - 60, 0), (x1 + 60, -z0 + 60, 0), (x0 - 60, -z0 + 60, 0)], [(0, 0)] * 4)
-            ground = build(g, name + 'soil'); layers = [ground] + [[objects[c][m] for c in objects] for m in ('road', 'path')]
+        for name in ONLY:
+            x0, x1, z0, z1 = GROUND[name]; near_ = TOGETHER['home' if name == 'home' else 'later']; scale = 13.5; size = [round((x1 - x0) * scale), round((z1 - z0) * scale)]; image = bpy.data.images.new(name + '-ground', *size, alpha=True, float_buffer=True); g = Geo(); g.face('ground', [(x0 - 60, -z1 - 60, 0), (x1 + 60, -z1 - 60, 0), (x1 + 60, -z0 + 60, 0), (x0 - 60, -z0 + 60, 0)], [(0, 0)] * 4)
+            ground = build(g, name + 'soil'); layers = [ground] + [[objects[c][m] for c in near_ if m in objects[c]] for m in ('lawn', 'road', 'path')]; layers = [x for x in layers if x]
             for group in layers:
                 for o in group: uv = o.data.uv_layers.get('bake') or o.data.uv_layers.new(name='bake'); co = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', co); li = np.empty(len(o.data.loops), np.int32); o.data.loops.foreach_get('vertex_index', li); p = co.reshape(-1, 3)[li]; uv.data.foreach_set('uv', np.stack([(p[:, 0] - x0) / (x1 - x0), (p[:, 1] + z1) / (z1 - z0)], 1).reshape(-1)); o.data.uv_layers.active = uv
-            for i, group in enumerate(layers): bake_image(group, image, 'FULL', max(2, BAKE_SAMPLES // 3), i == 0, 1)
+            for sun in (name, 'later') if name == 'shop' else (name,):
+                show(sun)
+                for i, group in enumerate(layers): bake_image(group, image, 'FULL', max(2, BAKE_SAMPLES // 3), i == 0, 1)
+                got = fill(smooth_noise(pixels(image)[:, :, :3], None), 5); save(name + '-ground' + ('' if sun == name else '-later'), got if sun == name else half(got), GROUND_MAX); say(sun, 'ground', size)
             for o in ground: o.hide_render = True
-            save(name + '-ground', smooth_noise(pixels(image)[:, :, :3], None), GROUND_MAX); say(name, 'ground', size)
-        for name, g in chunks.items():
+        for name in ONLY:
+            g = chunks[name]
             for mat in ('road', 'path'): v, f, u = np.array(g.parts[mat][0]), g.parts[mat][1], np.array(g.parts[mat][2]); a, b = joined(np.concatenate([v, u], 1)); write(name, mat, position=web(v[a]), uv=u[a].astype(np.float32), index=b[fans(f)].astype(np.uint32))
-    json.dump(META, open(os.path.join(FOLDER, 'parts.json'), 'w')); say('done')
+    save_list(); say('done')
+
+
+def save_list():
+    """Writes parts.json. Only what this run has made is new, so several runs for different parts can work side by side."""
+    file = os.path.join(FOLDER, 'parts.json'); now = json.load(open(file)) if os.path.exists(file) else {'meshes': [], 'images': {}}
+    mine = [(m['chunk'], m['name']) for m in META['meshes']]; META['meshes'] += [m for m in now['meshes'] if (m['chunk'], m['name']) not in mine]; META['images'] = {**now['images'], **META['images']}
+    json.dump({**now, **META}, open(file, 'w'))
+
+
+def half(img):
+    """Half the size: for light that is only seen from far away."""
+    h, w = img.shape[0] // 2 * 2, img.shape[1] // 2 * 2; return img[:h, :w].reshape(h // 2, 2, w // 2, 2, 3).mean((1, 3))
 
 
 SHINE = {'paint': .12, 'glass': .35, 'glassy': .2, 'tail': 0, 'metal': .03}
@@ -298,12 +360,12 @@ def bake_letters(word):
     bpy.context.view_layer.objects.active = word[0]; bpy.ops.object.convert(target='MESH'); bpy.ops.object.join(); o = bpy.context.view_layer.objects.active; bpy.ops.object.transform_apply(location=True, rotation=True, scale=True); me = o.data; me.uv_layers.new(name='bake'); me.uv_layers.active = me.uv_layers['bake']
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=.0005); bpy.ops.uv.smart_project(angle_limit=math.radians(50), island_margin=.006); bpy.ops.object.mode_set(mode='OBJECT'); me = o.data; image = bpy.data.images.new('letters-light', 512, 512, alpha=True, float_buffer=True); bake_image([o], image, samples=BAKE_SAMPLES * 2, margin=4); save('letters-light', smooth_noise(pixels(image)[:, :, :3], None), LIGHT_MAX)
     tri = me.loop_triangles; me.calc_loop_triangles(); pos, nor, uv, idx = [], [], [], []; layer = me.uv_layers['bake'].data; P = [v.co[:] for v in me.vertices]
-    sharp = {}
+    sharp = {}; front = Vector(STOPS['home']['outside']); front = np.array((front.x, -front.z, front.y))
     for p in me.polygons:
         for l in p.loop_indices: k = me.loops[l].vertex_index; sharp.setdefault(k, []).append((np.array(p.normal), p.area))
     for p in me.polygons:
         n = np.array(p.normal)
-        for l in p.loop_indices: k = me.loops[l].vertex_index; q = sum((a * s for a, s in sharp[k] if a @ n > .8), np.zeros(3)); pos.append(P[k]); nor.append(q / np.linalg.norm(q)); uv.append(layer[l].uv[:])
+        for l in p.loop_indices: k = me.loops[l].vertex_index; q = n if abs(n @ front) > .999 else sum((a * s for a, s in sharp[k] if a @ n > .8), np.zeros(3)); pos.append(P[k]); nor.append(q / np.linalg.norm(q)); uv.append(layer[l].uv[:])
     for t in me.loop_triangles: idx += list(t.loops)
     v, n, u = np.array(pos), np.array(nor), np.array(uv); a, b = joined(np.concatenate([v, np.round(n, 2), u], 1)); write('home', 'letters', position=web(v[a]), normal=web(n[a]), light=u[a].astype(np.float32), index=b[np.array(idx)].astype(np.uint32))
 

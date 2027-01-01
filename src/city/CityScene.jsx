@@ -38,7 +38,7 @@ const PARTS = [
   DriveIn,
 ];
 
-// The white city. It is hidden while the realistic one is on the screen (Home to Jai Ambey Computer).
+// The white city. It is hidden while the realistic one is on the screen (Home to Hostel Escape).
 function WhiteCity({ children }) {
   const group = useRef();
   useFrame(() => (group.current.visible = !real.shown));

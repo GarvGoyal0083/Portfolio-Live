@@ -22,7 +22,7 @@ CONCRETE, WHITE, DARK, STEEL = rgb('#b9b2a6'), rgb('#eae4d8'), rgb('#2b2a29'), r
 
 class Geo:
     def __init__(self):
-        self.parts, self.stack = {}, [Matrix()]
+        self.parts, self.stack, self.dirt = {}, [Matrix()], 1  # dirt: how strong the brown dirt on the walls is
 
     # --- placing ---
     def at(self, x=0, y=0, z=0, turn=0, scale=1, tilt=None):
@@ -40,7 +40,7 @@ class Geo:
         m, start = self.stack[-1], len(v)
         v.extend((m @ Vector(p))[:] for p in points)
         f.append(tuple(range(start, start + len(points))))
-        u.extend(uvs); c.extend([(*col, 1)] * len(points))
+        u.extend(uvs); c.extend([(*col, self.dirt)] * len(points))
         n.extend([(m.to_3x3() @ Vector(q)).normalized()[:] for q in normals] if normals else [None] * len(points))
 
     def quad(self, mat, a, b, c, d, col=(1, 1, 1)):
@@ -233,6 +233,33 @@ def side_windows(g, rnd, w, d, floors, z0, trim, cells, skip=('front', 'back'), 
                     if rnd.random() < .86: window(g, x, z0 + f * fh + .8, .95, 1.15, rnd.choice(cells), trim)
             if rnd.random() < .7: pipe(g, width / 2 - .5, z0 + floors * fh); ac(g, -width * .02 + .1, z0 + rnd.randrange(floors) * fh + 1.0)
             stains(g, rnd, width, z0 + floors * fh - .05, 3)
+
+
+def back_side(g, rnd, w, d, floors, z0, cells=('win0', 'win2'), trim=WHITE, fh=F):
+    """Windows, pipes and air conditioners for the back of a house, where it can be seen from another street."""
+    with g.at(0, d, 0, math.pi):
+        n = max(2, round(w / 2.8)); s = w / n
+        for f in range(floors):
+            z = z0 + f * fh
+            for i in range(n):
+                x = -w / 2 + s * (i + .5)
+                if i == 1: window(g, x, z + 1.25, .6, .62, 'win2', trim)  # a bathroom
+                else: window(g, x, z + .8, 1.05, 1.2, cells[(i + f) % len(cells)], trim)
+        for x in (-w / 2 + s - .1, -w / 2 + 2 * s + .1): pipe(g, x, z0 + floors * fh - .1)
+        for f in range(1, floors): g.bar('metal', (-w / 2 + s * 1.5, -.07, z0 + f * fh + .5), (-w / 2 + s - .1, -.07, z0 + f * fh + .35), .04, rgb('#a9a59a'), 6)
+        ac(g, w / 2 - s * 1.02, z0 + fh + .95); ac(g, -w / 2 + .62, z0 + 2 * fh + .25)
+
+
+def service(g, ends, place, n=3):
+    """Wires from a pole to a holder on the wall of a house. place = matrix: on the wall, -y looks away from it."""
+    g.stack.append(place); g.box('metal', .8, .06, .06, 0, -.24, 0, DARK)
+    for x in (-.3, .3): g.box('metal', .05, .24, .05, x, -.12, 0, DARK)
+    for x in (-.3, 0, .3)[:n]: g.tube('plain', .045, .12, x, -.24, .05, rgb('#c9bfae'), 7)
+    g.stack.pop(); g.stack.append(Matrix())
+    far_, near_ = [place @ Vector((x, -.24, .16)) for x in (-.3, 0, .3)], list(ends[:3])
+    if (near_[0] - far_[0]).length + (near_[2] - far_[2]).length > (near_[0] - far_[2]).length + (near_[2] - far_[0]).length: far_.reverse()  # so they don't cross
+    for p, q in list(zip(near_, far_))[:n]: wire(g, p, q, .05 * (p - q).length)
+    g.stack.pop()
 
 
 # ---------- ten kinds of buildings (front in the middle at 0, 0) ----------

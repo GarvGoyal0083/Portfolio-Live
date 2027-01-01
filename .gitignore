@@ -10,4 +10,5 @@ dist
 
 # big pictures, made by the scripts in the blender folder
 blender/pictures
+blender/__pycache__
 blender/sheet.png

@@ -136,9 +136,9 @@ for (const [name, [width, height]] of Object.entries(meta.images)) {
   jobs.push(picture(name, data, { raw }, name.endsWith('ground') ? 74 : 84, name.startsWith('letters') ? 1 : 0.5, name.endsWith('ground') ? 70 : 78));
 }
 await Promise.all(jobs);
-for (const chunk of ['home', 'shop']) for (const phone of [false, true]) await shapes(chunk, phone);
+for (const chunk of ['home', 'shop', 'south']) for (const phone of [false, true]) await shapes(chunk, phone);
 // where the trees and the grass stand
 const half = (list) => list.filter((_, i) => i % 2); // enough grass, and quicker to draw
 const round = (list) => list.map((row) => row.map((v) => +v.toFixed(2)));
-fs.writeFileSync(path.join(out, 'places.json'), JSON.stringify({ grassPicture: JSON.parse(fs.readFileSync(path.join(here, 'sheet.json'))).grass, trees: round(meta.trees), homeGrass: round(half(meta.homeGrass)), shopGrass: round(half(meta.shopGrass)), ground: meta.groundArea, lightMax: meta.lightMax, groundMax: meta.groundMax }));
+fs.writeFileSync(path.join(out, 'places.json'), JSON.stringify({ grassPicture: JSON.parse(fs.readFileSync(path.join(here, 'sheet.json'))).grass, trees: round(meta.trees), homeGrass: round(half(meta.homeGrass)), shopGrass: round(half(meta.shopGrass)), southGrass: round(half(meta.southGrass)), ground: meta.groundArea, lightMax: meta.lightMax, groundMax: meta.groundMax }));
 console.log('places', size('places.json'));
