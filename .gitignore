@@ -7,3 +7,7 @@ dist
 
 .vercel
 .env*
+
+# big pictures, made by the scripts in the blender folder
+blender/pictures
+blender/sheet.png

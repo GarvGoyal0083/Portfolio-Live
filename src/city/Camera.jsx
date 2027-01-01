@@ -5,6 +5,7 @@ import { getStopFrame, makePlace } from './road.js';
 import { getShot } from './stops.js';
 import { drive, needsToDrive, updateDrive } from './drive.js';
 import { keepDrawing, updateView } from './view.js';
+import { real, sunlight, turnSun, updateMood } from './real/mood.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const SUN_TURN = THREE.MathUtils.degToRad(-52); // the sun stands to the left of the camera ...
@@ -25,7 +26,7 @@ const toSun = new THREE.Vector3();
  */
 export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
   const { camera, size, scene, invalidate } = useThree();
-  const sun = useRef();
+  const sun = sunlight;
   const shadows = useRef({ skipped: false, drawnAt: 0 }).current;
 
   // Start drawing when scrolling (or a page that changed its height) means that the car has to
@@ -49,6 +50,8 @@ export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
     const moving = updateDrive(Math.min(delta, 0.05), reducedMotion);
     if (moving) keepDrawing();
     getShot(drive.progress, isPhone, shot);
+    updateMood(drive.progress, isPhone, shot, scene.fog.color); // realistic or white city? how thick is the haze?
+    scene.background.copy(scene.fog.color);
     const { position, forward, outside } = getStopFrame(drive.progress, place);
 
     // Where the camera stands and what it looks at
@@ -67,8 +70,8 @@ export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
 
     // Where the fog is completely white there is nothing to see, so the camera's view ends there.
     // Everything behind it is not drawn at all.
-    if (scene.fog) [scene.fog.near, scene.fog.far] = shot.fog;
-    camera.far = shot.fog[1];
+    [scene.fog.near, scene.fog.far] = shot.fog;
+    camera.far = Math.max(shot.fog[1], 62); // at least as far as my car, which has no fog
 
     // Move the picture sideways without turning the camera (like a shift lens),
     // so the subject sits on the right and leaves room for the text on the left.
@@ -85,11 +88,13 @@ export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
     // The sun: turned away from the camera direction, always at the same height
     toSun.copy(camera.position).sub(target).setY(0).normalize().applyAxisAngle(UP, SUN_TURN);
     toSun.setY(SUN_HEIGHT).normalize();
+    turnSun(drive.progress, toSun);
     sun.current.position.copy(target).addScaledVector(toSun, 200);
     sun.current.target.position.copy(target);
     sun.current.target.updateMatrixWorld();
     const area = sun.current.shadow.camera;
-    if (area.right !== shot.shadows) {
+    // (in the realistic city Car.jsx does this, because only the car throws a live shadow there)
+    if (!real.shown && area.right !== shot.shadows) {
       area.left = area.bottom = -shot.shadows;
       area.right = area.top = shot.shadows;
       area.updateProjectionMatrix();

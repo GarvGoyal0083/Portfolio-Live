@@ -71,9 +71,9 @@ export default function Quality({ onSlow, onSmooth }) {
 
 /**
  * How long does this device need for one picture, in milliseconds? Draws the city five times
- * and takes the middle value. Reading one pixel makes the browser wait until the picture is done.
+ * and takes the middle value (`which` = 2; 0 is the fastest picture). Reading one pixel makes the browser wait until the picture is done.
  */
-export async function measureSpeed(gl, scene, camera) {
+export async function measureSpeed(gl, scene, camera, which = 2) {
   const context = gl.getContext();
   const pixel = new Uint8Array(4);
   const times = [];
@@ -84,5 +84,5 @@ export async function measureSpeed(gl, scene, camera) {
     times.push(performance.now() - start);
     await new Promise((resolve) => setTimeout(resolve, 0)); // let the page react in between
   }
-  return times.sort((a, b) => a - b)[2];
+  return times.sort((a, b) => a - b)[which];
 }

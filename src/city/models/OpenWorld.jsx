@@ -60,7 +60,7 @@ function Helicopter() {
     blades.current.rotation.y += delta * 16;
   });
   return (
-    <group ref={body} rotation={[0, -0.35, 0]}>
+    <group ref={body} position={[2.4, 11.6, -6]} rotation={[0, -0.35, -0.1]}>
       <Model make={makeHelicopter} />
       <group ref={blades} position={[0, 2.5, 0]}>
         <Model make={makeBlades} />

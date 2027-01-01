@@ -156,7 +156,10 @@ async function loadModel(address) {
 
 /** My red car, in a list. Fails (rejects) if the model file is missing. */
 export async function loadRedCar() {
-  return [buildCar(await loadModel(redCarAddress), makeMaterials(), WHEEL_Z.red)];
+  const materials = makeMaterials();
+  // It can always be seen, also in the thick haze between the two cities (see real/mood.js).
+  for (const name in materials) materials[name].fog = false;
+  return [buildCar(await loadModel(redCarAddress), materials, WHEEL_Z.red)];
 }
 
 /** Both police cars. They share one model, so the graphics card only gets the shapes once. */

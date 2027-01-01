@@ -9,6 +9,7 @@
   --line: #cfd4da;
   --red: #e1140a;
   --red-dark: #b90f07;
+  --haze: #f1e8da; /* the sky of the realistic city, also in src/city/real/mood.js */
   --side: clamp(20px, 4.5vw, 72px); /* space left and right of the page */
   --header-height: 72px;
   color-scheme: light;
@@ -74,6 +75,10 @@ a {
   justify-content: space-between;
   gap: 16px;
   background: var(--background); /* solid, so towers never run through the links */
+  transition: background-color 0.5s;
+}
+.real-city .header {
+  background: var(--haze);
 }
 .header a {
   text-decoration: none;
@@ -114,6 +119,9 @@ a {
   opacity: 0;
   transition: opacity 0.9s ease;
 }
+.real-city .stage-city canvas {
+  background: #000000; /* keeps the edges of the leaves clean, see src/city/real/materials.js */
+}
 .is-ready .stage-city {
   opacity: 1;
 }
@@ -151,7 +159,25 @@ a {
   align-items: center;
 }
 .hero-text {
+  position: relative;
   max-width: min(34rem, 38vw);
+}
+/* Realistic city: soft haze behind the headline and the text, so they are easy to read.
+   It ends above the road. On phones the text has its own white background. */
+@media (min-width: 900px) {
+  .hero-text::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -70px -90px -10px -140px;
+    background: radial-gradient(closest-side, var(--haze) 45%, transparent);
+    opacity: 0;
+    transition: opacity 0.5s;
+    pointer-events: none;
+  }
+  .real-city .hero-text::before {
+    opacity: 0.86;
+  }
 }
 .hero h1 {
   font-size: clamp(2.5rem, 4.2vw, 4.75rem);

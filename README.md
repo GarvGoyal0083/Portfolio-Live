@@ -1,11 +1,10 @@
 # Garv: portfolio
 
-My portfolio as a drive through a white miniature city. Scroll the page and a small red car
+My portfolio as a drive through a small city: realistic from Home to Jai Ambey Computer, a white miniature after that. Scroll the page and a small red car
 drives past one stop for each part of the site. Red marks the things that are mine.
 
-Built with **Vite**, **React** and **React Three Fiber** (three.js). The whole city is made in
-code. Only the red car and the police cars are 3D model files (`car.glb` and `police.glb` in `src/city`),
-made in Blender from my own car models.
+Built with **Vite**, **React** and **React Three Fiber** (three.js). The white city is made in
+code. The realistic part and the cars were made in Blender (see "The realistic city" below).
 
 **Live site:** https://garv-portfolio-3d.vercel.app
 
@@ -66,7 +65,54 @@ src/
     realCar.js     paint, glass, reflections, steering, leaning and brake lights of these cars
     Car.jsx        the simple car (parked cars, and the stand-in for the detailed cars)
     models/        one file per stop: Campus, ComputerShop, Canteen, Hostel, OpenWorld, DriveIn
+    real/          the realistic city: RealCity.jsx (loading), materials.js, mood.js (haze and sun),
+                   and its files (.bin = shapes, .webp = pictures, "-phone" = smaller ones for phones)
+blender/           the scripts that make the realistic city (the website itself doesn't need them)
 ```
+
+## The realistic city
+
+Home, Jai Ambey Computer and the road between them are realistic. All other stops are white. The two change
+places behind `ambey-pc`, while thick haze covers everything except my car (`src/city/real/mood.js`).
+
+- **Light:** the sun stands still there, so its light and shadows were calculated once in Blender and saved in
+  pictures (light maps) or in the corners of the shapes. Only my car throws a live shadow.
+- **Loading:** the part around Home comes first, the campus and the shop after the first view. If a file is
+  missing, loading takes longer than 12 seconds, or the device is weak (fewer than 4 processor cores, less than 3 GB
+  of memory, "save data", or very slow graphics), the white city is shown instead.
+- **Phones** get smaller pictures, simpler shapes without tiny things, and half of the grass.
+
+### Make it again
+
+You need [Blender](https://www.blender.org) 5, the nine pictures listed below in one folder (1024 pixels, named
+like `brushed_concrete_diff.jpg`), and a folder with these npm packages: `sharp`, `meshoptimizer`, `puppeteer-core`,
+`@gltf-transform/core`, `@gltf-transform/extensions` and `@gltf-transform/functions`.
+Set `CITY_TEXTURES` to the folder with the pictures. Then, in the `blender` folder:
+
+```bash
+node export_layout.mjs layout.json         # road, stops and camera path from the website
+node draw_sheet.mjs <npm folder>           # sheet.png: signs, windows, doors, leaves (my own drawings)
+blender -b --python city.py -- home test.png 64 1600     # a test picture (also: about, ambey-pc)
+blender -b --python bake.py -- bake <folder> 160         # calculates the light, about 6 minutes
+node pack.mjs <folder> <pictures> <npm folder>           # writes src/city/real
+```
+
+`kit.py` has the building blocks (houses, trees, people, scooters ...), `city.py` puts them in their places.
+
+### Sources
+
+All shapes, signs and shop names are my own and made up, except Jai Ambey Computer. The surfaces use pictures from
+[Poly Haven](https://polyhaven.com), which are free for everything
+([CC0](https://creativecommons.org/publicdomain/zero/1.0/)):
+[Painted Plaster Wall](https://polyhaven.com/a/painted_plaster_wall),
+[Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008),
+[Concrete Pavement](https://polyhaven.com/a/concrete_pavement),
+[Bark Platanus](https://polyhaven.com/a/bark_platanus),
+[Red Brick 03](https://polyhaven.com/a/red_brick_03),
+[Brushed Concrete](https://polyhaven.com/a/brushed_concrete),
+[Road Damaged](https://polyhaven.com/a/road_damaged),
+[Leafy Grass](https://polyhaven.com/a/leafy_grass) and
+[Asphalt 02](https://polyhaven.com/a/asphalt_02).
 
 ## Common changes
 

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COLORS } from './settings.js';
 import City from './City.jsx';
@@ -15,6 +15,8 @@ import Canteen from './models/Canteen.jsx';
 import Hostel from './models/Hostel.jsx';
 import OpenWorld from './models/OpenWorld.jsx';
 import DriveIn from './models/DriveIn.jsx';
+import RealCity from './real/RealCity.jsx';
+import { real } from './real/mood.js';
 
 makeShadowsFaster();
 
@@ -36,6 +38,13 @@ const PARTS = [
   DriveIn,
 ];
 
+// The white city. It is hidden while the realistic one is on the screen (Home to Jai Ambey Computer).
+function WhiteCity({ children }) {
+  const group = useRef();
+  useFrame(() => (group.current.visible = !real.shown));
+  return <group ref={group}>{children}</group>;
+}
+
 // The sharpness of the picture (pixel ratio), best first. Not smooth? Then one step down.
 // Fast graphics cards start at 1.75. The others start at 1.5: that is still sharp, and Intel UHD
 // graphics can draw it 60 times per second, also in the climb at the end.
@@ -46,8 +55,22 @@ const SHARPNESS_FAST = [1.75, ...SHARPNESS];
 // the device draws the plain city in less than this many milliseconds.
 const FAST = 2;
 
+// The realistic city is only for devices that can draw it in less than this many milliseconds.
+const TOO_SLOW = 50;
+
 // A short break, so the browser can react to scrolling and clicks between two pieces of work.
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// Prepares all materials in the background and waits until they are done. three.js has compileAsync for this,
+// but that waits forever if a material is removed meanwhile (the simple car, when the detailed one arrives).
+async function prepareMaterials(gl, scene, camera) {
+  const materials = gl.compile(scene, camera);
+  const isBusy = (material) => {
+    const program = gl.properties.get(material).currentProgram;
+    return program?.usedTimes > 0 && !program.isReady();
+  };
+  while ([...materials].some(isBusy)) await new Promise((resolve) => setTimeout(resolve, 10));
+}
 
 // Draws every object once, also the ones that are hidden or behind the camera. This sends all
 // shapes to the graphics card while the page is still loading, so the drive has no hiccups later.
@@ -74,19 +97,24 @@ async function warmUp(gl, scene, camera) {
 // Until then nothing is drawn (see frameloop below). Without this the page would freeze,
 // because the browser has to wait for the graphics card.
 function ReadySignal({ strong, onReady }) {
-  const { gl, scene, camera } = useThree();
+  const { gl, scene, camera, advance } = useThree();
   useEffect(() => {
     let cancelled = false;
     const prepare = async () => {
-      await gl.compileAsync(scene, camera);
+      await prepareMaterials(gl, scene, camera);
       if (!cancelled) await warmUp(gl, scene, camera);
+      if (!cancelled && real.ready) {
+        advance(0.01); // puts the camera to its first place, so the real view is measured
+        // the best of five, because the computer may be busy with other things while the page loads
+        if ((await measureSpeed(gl, scene, camera, 0)) > TOO_SLOW) real.ready = false;
+      }
       const fast = !cancelled && strong && (await measureSpeed(gl, scene, camera)) < FAST;
       if (fast) {
         // With effects, the city is first drawn into a hidden picture, not on the screen.
         // That needs a second version of the materials.
         const hiddenPicture = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
         gl.setRenderTarget(hiddenPicture);
-        const prepared = gl.compileAsync(scene, camera);
+        const prepared = prepareMaterials(gl, scene, camera);
         gl.setRenderTarget(null);
         await prepared;
         hiddenPicture.dispose();
@@ -136,12 +164,14 @@ export default function CityScene({ isPhone, strong, reducedMotion, onReady }) {
 
   // Build the next part of the city after a short break.
   const [built, setBuilt] = useState(0);
+  const [decided, setDecided] = useState(false); // is it clear if the realistic city can be shown?
   useEffect(() => {
     if (built === PARTS.length) return;
     const timer = setTimeout(() => setBuilt(built + 1), 0);
     return () => clearTimeout(timer);
   }, [built]);
 
+  const finishDeciding = useState(() => () => setDecided(true))[0];
   const handleReady = useState(() => (isFast) => {
     setFast(isFast);
     setEffects(isFast);
@@ -170,12 +200,15 @@ export default function CityScene({ isPhone, strong, reducedMotion, onReady }) {
       {ready && <Quality onSlow={handleSlow} onSmooth={handleSmooth} />}
 
       <CameraAndSun isPhone={isPhone} strong={strong} reducedMotion={reducedMotion} />
-      {PARTS.slice(0, built).map((Part, i) => (
-        <Part key={i} reducedMotion={reducedMotion} />
-      ))}
+      <WhiteCity>
+        {PARTS.slice(0, built).map((Part, i) => (
+          <Part key={i} reducedMotion={reducedMotion} />
+        ))}
+      </WhiteCity>
+      <RealCity isPhone={isPhone} start={ready} onDecided={finishDeciding} />
       <Car start={ready} reducedMotion={reducedMotion} />
 
-      {built === PARTS.length && <ReadySignal strong={strong} onReady={handleReady} />}
+      {built === PARTS.length && decided && <ReadySignal strong={strong} onReady={handleReady} />}
       {effects && ready && (
         <Suspense fallback={null}>
           <Effects />

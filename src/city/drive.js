@@ -8,7 +8,8 @@ import { STOPS } from './stops.js';
 // An element with data-pause (the red Services page) covers the city, so the car waits meanwhile.
 
 // The current state. The car, the camera and the mini-map all read this.
-export const drive = { progress: 0 };
+// car = where my red car is: a little further, and further back while it arrives.
+export const drive = { progress: 0, car: 0 };
 
 // Functions that want to know when the car has moved (the mini-map)
 const listeners = new Set();

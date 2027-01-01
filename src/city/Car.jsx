@@ -6,6 +6,7 @@ import { COLORS, LANE_OFFSET } from './settings.js';
 import { getRoadPoint, makePlace, ROAD_LENGTH } from './road.js';
 import { keepDrawing } from './view.js';
 import { drive } from './drive.js';
+import { lightTheCar, real } from './real/mood.js';
 import { loadRedCar, moveRealCar, useRealCars } from './realCar.js';
 
 const WHEEL_RADIUS = 0.34;
@@ -82,6 +83,7 @@ export function CarModel({ color = COLORS.red, wheelsRef }) {
           color={color}
           emissive={color === COLORS.red ? COLORS.red : '#000000'}
           emissiveIntensity={0.15}
+          fog={color !== COLORS.red} // my car can always be seen, also in the thick haze (see real/mood.js)
         />
       </mesh>
       <mesh geometry={parts.glass} castShadow>
@@ -142,7 +144,9 @@ export default function Car({ start, reducedMotion }) {
     const remaining = ARRIVAL_DISTANCE * (1 - t) ** 3; // fast first, then braking gently
 
     const metres = drive.progress * ROAD_LENGTH + PARKED - remaining;
-    placeOnRoad(car.current, metres / ROAD_LENGTH);
+    drive.car = metres / ROAD_LENGTH;
+    placeOnRoad(car.current, drive.car);
+    if (real.shown) lightTheCar(car.current.position);
     if (realCar) {
       if (moveRealCar(realCar, metres, delta, reducedMotion)) keepDrawing();
     } else {

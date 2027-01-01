@@ -32,7 +32,7 @@ const makeCampus = () => {
   );
 };
 
-function Flag() {
+export function Flag() {
   const flag = useRef();
   // a gentle wave: every point of the cloth moves a little, more at the loose end
   useMovement('about', flag, 4, (time) => {

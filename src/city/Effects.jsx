@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { EffectComposer, FXAA, N8AO, TiltShift2 } from '@react-three/postprocessing';
 import { drive } from './drive.js';
+import { real } from './real/mood.js';
 
 // Extra polish for fast graphics cards only (see CityScene.jsx). This file is loaded separately,
 // so all other devices never download it.
@@ -14,6 +15,7 @@ export default function Effects() {
   const composer = useRef();
   const occlusion = useRef();
   const [prepared, setPrepared] = useState(false);
+  const [inWhiteCity, setInWhiteCity] = useState(!real.shown); // the realistic city doesn't need them
 
   // The effects are big programs for the graphics card. Prepare them in the background and
   // switch them on afterwards, so the picture doesn't freeze.
@@ -49,11 +51,12 @@ export default function Effects() {
   // From high above the shade in the corners is too small to see, but it costs a lot of time
   // with so many buildings. It switches off while the red Services page covers the screen.
   useFrame(() => {
+    if (inWhiteCity === real.shown) setInWhiteCity(!real.shown);
     if (occlusion.current) occlusion.current.enabled = drive.progress < 0.855;
   });
 
   return (
-    <EffectComposer ref={composer} multisampling={0} enabled={prepared}>
+    <EffectComposer ref={composer} multisampling={0} enabled={prepared && inWhiteCity}>
       <N8AO
         ref={occlusion}
         quality="performance"
