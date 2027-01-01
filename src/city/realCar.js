@@ -1,17 +1,20 @@
+import { useEffect, useState } from 'react';
+import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { COLORS } from './settings.js';
 import { getRoadPoint, makePlace, ROAD_LENGTH } from './road.js';
-import modelAddress from './car.glb?url';
+import redCarAddress from './car.glb?url';
+import policeCarAddress from './police.glb?url';
 
-// My detailed red car. The shapes come from car.glb, the colours and the movement from this file.
-// The front points to +x. Until it is loaded, or if it can't be loaded, the simple car from
-// Car.jsx drives instead.
+// The detailed cars: my red car and the two police cars. The shapes come from car.glb and
+// police.glb, the colours and the movement from this file. The front points to +x. Until they are
+// loaded, or if they can't be loaded, the simple cars from Car.jsx drive instead.
 
-// Sizes in metres. They have to fit the model.
+// Sizes in metres. They have to fit both models.
 const WHEEL_RADIUS = 0.264;
 const WHEEL_X = 1.098; // from the middle of the car to the front and rear wheels
-const WHEEL_Z = 0.67; // ... and to the left and right wheels
+const WHEEL_Z = { red: 0.67, police: 0.621 }; // ... and to the left and right wheels
 const ROAD_HEIGHT = 0.03; // the road lies this high, so the tyres stand exactly on it
 
 // Movement
@@ -67,7 +70,7 @@ function glossy(Material, { shine = 1, ...settings }) {
   return material;
 }
 
-/** One material for each name that is used in car.glb. */
+/** One material for each name that is used in car.glb and police.glb. */
 function makeMaterials() {
   const simple = (settings) => glossy(THREE.MeshStandardMaterial, settings);
   return {
@@ -89,19 +92,18 @@ function makeMaterials() {
     brake: simple({ color: '#5A0604', emissive: '#FF5140', emissiveIntensity: 0, roughness: 0.15 }),
     plate: simple({ color: '#F7F8F9', roughness: 0.5, shine: 0.5 }),
     rubber: simple({ color: '#1A1C20', roughness: 0.9, shine: 0.35 }),
+    blue: simple({ color: '#2A5596', emissive: '#3D7BE0', emissiveIntensity: 0.2, roughness: 0.15 }), // light bar
   };
 }
 
 // Only these throw a shadow. The other parts would cost time, and nobody would see a difference.
 const WITH_SHADOW = ['paint', 'rubber'];
 
-/** Loads the car. Fails (rejects) if the model file is missing. */
-export async function loadRealCar() {
-  const { scene } = await new GLTFLoader().loadAsync(modelAddress);
-  const materials = makeMaterials();
+/** Puts a car together from the parts of a model file. */
+function buildCar(scene, materials, wheelZ) {
   scene.traverse((mesh) => {
     if (!mesh.isMesh) return;
-    const { name } = mesh.material;
+    const { name } = mesh.userData;
     mesh.material = materials[name];
     mesh.castShadow = WITH_SHADOW.includes(name);
     mesh.receiveShadow = name !== 'glass';
@@ -118,7 +120,7 @@ export async function loadRealCar() {
   const steering = [];
   const rolling = [];
   for (const x of [WHEEL_X, -WHEEL_X]) {
-    for (const z of [WHEEL_Z, -WHEEL_Z]) {
+    for (const z of [wheelZ, -wheelZ]) {
       const steer = new THREE.Group();
       const roll = new THREE.Group();
       const side = new THREE.Group();
@@ -141,6 +143,54 @@ export async function loadRealCar() {
     // what it is doing right now (see moveRealCar)
     now: { metres: null, speed: 0, change: 0, braking: true, steer: 0, lean: 0, dip: 0, glow: 1 },
   };
+}
+
+/** Loads a model file and remembers which material each part needs. */
+async function loadModel(address) {
+  const { scene } = await new GLTFLoader().loadAsync(address);
+  scene.traverse((mesh) => {
+    if (mesh.isMesh) mesh.userData = { name: mesh.material.name };
+  });
+  return scene;
+}
+
+/** My red car, in a list. Fails (rejects) if the model file is missing. */
+export async function loadRedCar() {
+  return [buildCar(await loadModel(redCarAddress), makeMaterials(), WHEEL_Z.red)];
+}
+
+/** Both police cars. They share one model, so the graphics card only gets the shapes once. */
+export async function loadPoliceCars() {
+  const scene = await loadModel(policeCarAddress);
+  const materials = makeMaterials();
+  materials.paint.color.set('#E4E7EB');
+  materials.paint.emissive.set('#000000');
+  // Each car has its own brake lights. Everything else is shared.
+  return [scene, scene.clone()].map((copy) =>
+    buildCar(copy, { ...materials, brake: makeMaterials().brake }, WHEEL_Z.police)
+  );
+}
+
+/**
+ * Gives you the cars from one of the two functions above as soon as they can be shown without a
+ * hiccup. Before that, and if the file is missing, the list is empty: then show the simple car.
+ */
+export function useRealCars(load) {
+  const { gl, scene, camera } = useThree();
+  const [cars, setCars] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    load()
+      .then(async (loaded) => {
+        for (const car of loaded) await gl.compileAsync(car.model, camera, scene);
+        if (!cancelled) setCars(loaded);
+      })
+      .catch(() => {}); // the simple car just stays
+    return () => {
+      cancelled = true;
+    };
+  }, [gl, scene, camera, load]);
+  return cars;
 }
 
 const clamp = THREE.MathUtils.clamp;

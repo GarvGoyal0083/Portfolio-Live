@@ -10,6 +10,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const SUN_TURN = THREE.MathUtils.degToRad(-52); // the sun stands to the left of the camera ...
 const SUN_HEIGHT = Math.tan(THREE.MathUtils.degToRad(22)); // ... and low, for long shadows
 
+const HIGH = 0.87; // from this point of the lap on, the camera is high above the city
+
 // Filled again for every picture. Making new objects each time would cause small hiccups,
 // because the browser has to clean up the old ones.
 const place = makePlace();
@@ -24,6 +26,7 @@ const toSun = new THREE.Vector3();
 export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
   const { camera, size, scene, invalidate } = useThree();
   const sun = useRef();
+  const shadows = useRef({ skipped: false, drawnAt: 0 }).current;
 
   // Start drawing when scrolling (or a page that changed its height) means that the car has to
   // move. In all other cases nothing is drawn, for example while Services covers the city.
@@ -43,7 +46,8 @@ export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
 
   // -1 = runs before the car and the models, so they already use the new position
   useFrame((_, delta) => {
-    if (updateDrive(Math.min(delta, 0.05), reducedMotion)) keepDrawing();
+    const moving = updateDrive(Math.min(delta, 0.05), reducedMotion);
+    if (moving) keepDrawing();
     getShot(drive.progress, isPhone, shot);
     const { position, forward, outside } = getStopFrame(drive.progress, place);
 
@@ -90,6 +94,14 @@ export default function CameraAndSun({ isPhone, strong, reducedMotion }) {
       area.right = area.top = shot.shadows;
       area.updateProjectionMatrix();
     }
+
+    // During the climb at the end, the sun throws the shadows of the whole city. That takes long, and
+    // from so high nobody can see them change between two pictures. So every second picture
+    // uses the shadows of the one before. After a jump, and when the car stops, they are always new.
+    const near = Math.abs(drive.progress - shadows.drawnAt) < 0.005;
+    shadows.skipped = moving && drive.progress > HIGH && near && !shadows.skipped;
+    if (!shadows.skipped) shadows.drawnAt = drive.progress;
+    sun.current.shadow.autoUpdate = !shadows.skipped;
   }, -1);
 
   const mapSize = strong ? 2048 : 1536;

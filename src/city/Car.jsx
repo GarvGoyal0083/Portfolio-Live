@@ -6,7 +6,7 @@ import { COLORS, LANE_OFFSET } from './settings.js';
 import { getRoadPoint, makePlace, ROAD_LENGTH } from './road.js';
 import { keepDrawing } from './view.js';
 import { drive } from './drive.js';
-import { moveRealCar } from './realCar.js';
+import { loadRedCar, moveRealCar, useRealCars } from './realCar.js';
 
 const WHEEL_RADIUS = 0.34;
 const WHEEL_X = 1.0; // how far the wheels are from the middle of the car
@@ -121,9 +121,10 @@ const ARRIVAL_SECONDS = 2.8; // ... in this time
 
 /**
  * My red car. It arrives when the page opens, and after that it follows the scroll.
- * `realCar` is the detailed model from realCar.js. While it is missing, the simple car drives.
+ * While the detailed model from realCar.js is missing, the simple car drives.
  */
-export default function Car({ start, realCar, reducedMotion }) {
+export default function Car({ start, reducedMotion }) {
+  const [realCar] = useRealCars(loadRedCar);
   const car = useRef();
   const wheels = useRef();
   const time = useRef(0);

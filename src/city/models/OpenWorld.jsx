@@ -2,6 +2,8 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { AtStop, Model, useMovement } from '../Model.jsx';
 import { CarModel, placeOnRoad } from '../Car.jsx';
+import { loadPoliceCars, moveRealCar, useRealCars } from '../realCar.js';
+import { keepDrawing } from '../view.js';
 import { bar, box, combine, house, person, tube } from '../shapes.js';
 import { ROAD_LENGTH } from '../road.js';
 import { drive } from '../drive.js';
@@ -73,8 +75,11 @@ const makeLightBar = () => ({
   tyre: [box(1.5, 0.3, 1.58, -0.1, 0.5, 0)], // dark stripe on the doors
 });
 
-/** A white police car. It waits before the stop, then follows my car, `gap` metres behind it. */
-function PoliceCar({ gap }) {
+/**
+ * A white police car. It waits before the stop, then follows my car, `gap` metres behind it.
+ * `realCar` is the detailed model. While it is missing, the simple car drives.
+ */
+function PoliceCar({ gap, realCar, reducedMotion }) {
   const car = useRef();
   const wheels = useRef();
   const [waitAt, stopAt] = useMemo(() => {
@@ -83,32 +88,43 @@ function PoliceCar({ gap }) {
     return [before + (here - before) * 0.42 - gap / ROAD_LENGTH, here - gap / ROAD_LENGTH];
   }, [gap]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const following = drive.progress - gap / ROAD_LENGTH;
     const progress = Math.min(Math.max(following, waitAt), stopAt);
     // while waiting it stands on the other side of the road, so my car can pass
     const waiting = Math.max(0, 1 - (progress - waitAt) * ROAD_LENGTH * 0.12);
     placeOnRoad(car.current, progress, waiting * 2.3);
-    for (const wheel of wheels.current.children) wheel.rotation.z = (-progress * ROAD_LENGTH) / 0.34;
+    if (realCar) {
+      if (moveRealCar(realCar, progress * ROAD_LENGTH, delta, reducedMotion)) keepDrawing();
+    } else {
+      for (const wheel of wheels.current.children) wheel.rotation.z = (-progress * ROAD_LENGTH) / 0.34;
+    }
   });
 
   return (
     <group ref={car}>
-      <CarModel color="#FFFFFF" wheelsRef={wheels} />
-      <Model make={makeLightBar} />
+      {realCar ? (
+        <primitive object={realCar.model} />
+      ) : (
+        <>
+          <CarModel color="#FFFFFF" wheelsRef={wheels} />
+          <Model make={makeLightBar} />
+        </>
+      )}
     </group>
   );
 }
 
-export default function OpenWorld() {
+export default function OpenWorld({ reducedMotion }) {
+  const [first, second] = useRealCars(loadPoliceCars);
   return (
     <>
       <AtStop id="open-world">
-        <Model make={makeTowers} />
+        <Model make={makeTowers} withoutShadow="window" />
         <Helicopter />
       </AtStop>
-      <PoliceCar gap={5.6} />
-      <PoliceCar gap={10.4} />
+      <PoliceCar gap={5.6} realCar={first} reducedMotion={reducedMotion} />
+      <PoliceCar gap={10.4} realCar={second} reducedMotion={reducedMotion} />
     </>
   );
 }

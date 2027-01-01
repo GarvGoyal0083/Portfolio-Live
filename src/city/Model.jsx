@@ -22,11 +22,12 @@ function glue(shapes) {
  * Draws a model that is described as { colourName: [shapes] }.
  * All shapes of one colour are glued into a single object, which is fast to draw.
  * The colour names come from COLORS in settings.js.
+ * `withoutShadow` is a colour that throws no shadow, for example flat windows in a wall. That is faster.
  */
-export function Model({ make }) {
+export function Model({ make, withoutShadow }) {
   const parts = useMemo(() => Object.entries(make()).map(([colour, shapes]) => [colour, glue(shapes)]), [make]);
   return parts.map(([colour, geometry]) => (
-    <mesh key={colour} geometry={geometry} castShadow receiveShadow>
+    <mesh key={colour} geometry={geometry} castShadow={colour !== withoutShadow} receiveShadow>
       {/* red things get a little light of their own, so they are exactly our red */}
       <meshLambertMaterial
         color={COLORS[colour]}

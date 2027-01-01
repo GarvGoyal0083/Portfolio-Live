@@ -4,7 +4,8 @@ My portfolio as a drive through a white miniature city. Scroll the page and a sm
 drives past one stop for each part of the site. Red marks the things that are mine.
 
 Built with **Vite**, **React** and **React Three Fiber** (three.js). The whole city is made in
-code. Only the red car is a 3D model file (`src/city/car.glb`), made in Blender from my own car model.
+code. Only the red car and the police cars are 3D model files (`car.glb` and `police.glb` in `src/city`),
+made in Blender from my own car models.
 
 **Live site:** https://garv-portfolio-3d.vercel.app
 
@@ -61,8 +62,9 @@ src/
     drive.js       turns the scroll position into a place on the road
     layout.js      where the buildings, trees and lamps stand
     car.glb        the shapes of my red car (no textures)
-    realCar.js     its paint, glass, reflections, steering, leaning and brake lights
-    Car.jsx        the simple car (police, parked cars, and the stand-in for the red car)
+    police.glb     the shapes of the police car, used for both of them
+    realCar.js     paint, glass, reflections, steering, leaning and brake lights of these cars
+    Car.jsx        the simple car (parked cars, and the stand-in for the detailed cars)
     models/        one file per stop: Campus, ComputerShop, Canteen, Hostel, OpenWorld, DriveIn
 ```
 
@@ -71,9 +73,10 @@ src/
 - **Camera at a stop:** `src/city/stops.js`. `distance`, `height` and `subjectAt` do the most.
 - **Colours of the page:** the list at the top of `src/styles.css`.
 - **Colours of the city:** `src/city/settings.js`.
-- **The red car:** colours and movement are in `src/city/realCar.js`. For another model, replace `car.glb`.
-  It needs an object called `body` and one called `wheel`, the front has to point to +x, and the materials
-  need the names used in `makeMaterials`. The sizes at the top of `realCar.js` must fit the model.
+- **The red car and the police cars:** colours and movement are in `src/city/realCar.js`. For another model,
+  replace `car.glb` or `police.glb`. It needs an object called `body` and one called `wheel`, the front has to
+  point to +x, and the materials need the names used in `makeMaterials`. The sizes at the top of `realCar.js`
+  must fit the model.
 - **New project:** add it to `src/data/projects.js`, add a stop with the same `id` in
   `src/city/stops.js`, build a model in `src/city/models/` and add it to `src/city/CityScene.jsx`.
 
@@ -83,10 +86,14 @@ src/
   and it stays if a device can't show 3D.
 - The city is only drawn when something moves (`src/city/view.js`). While the car is parked, the
   graphics card rests, except at the three stops with a moving flag, warden or helicopter.
-- A simple car made in code drives until `car.glb` is loaded. If the file is missing, it just keeps driving.
+- Simple cars made in code drive until `car.glb` and `police.glb` are loaded. If a file is missing, they just
+  keep driving.
 - Phones get smaller shadows and no extra effects. Computers only get the effects if their graphics
   card is clearly fast. If the drive is not smooth, the sharpness goes down in small steps, and up
-  again later (`src/city/Quality.jsx`).
+  again later (`src/city/Quality.jsx`). This waits until the car is parked, because it stops the picture for
+  a moment.
+- In the climb to Contact, the shadows are only drawn for every second picture (`src/city/Camera.jsx`).
+- The message field in the contact form has no resize grip on purpose: drawing it froze the drive for a moment.
 - Don't test a build only with `npm run preview`: it hides missing files instead of showing a 404.
 - `public/preview.jpg` is the picture people see when you share the link. Its tags, and the address of the
   site, are in `index.html`.

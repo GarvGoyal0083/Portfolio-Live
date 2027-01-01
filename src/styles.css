@@ -366,8 +366,11 @@ a {
   font: inherit;
   font-weight: 400;
 }
+/* No resize grip in the corner. Its diagonal lines are the only ones on the page, and Chrome needed
+   up to 0.1 seconds to prepare the graphics card for them, in the middle of the drive to Contact.
+   A long message scrolls inside the field. */
 .form textarea {
-  resize: vertical;
+  resize: none;
 }
 .form input[hidden] {
   display: none;
