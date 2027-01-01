@@ -5,6 +5,7 @@ import { COLORS } from './settings.js';
 import City from './City.jsx';
 import Letters from './Letters.jsx';
 import Car from './Car.jsx';
+import { loadRealCar } from './realCar.js';
 import CameraAndSun from './Camera.jsx';
 import { makeShadowsFaster } from './shadows.js';
 import Quality, { measureSpeed } from './Quality.jsx';
@@ -70,6 +71,27 @@ async function warmUp(gl, scene, camera) {
   for (const [object, visible, frustumCulled] of before) Object.assign(object, { visible, frustumCulled });
 }
 
+// Loads the detailed red car while the city is being built. It gives the car to onLoad when it can be
+// shown without a hiccup. If the file is missing, the simple car just stays.
+function CarLoader({ onLoad }) {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    let cancelled = false;
+    loadRealCar()
+      .then(async (car) => {
+        await gl.compileAsync(car.model, camera, scene);
+        if (!cancelled) onLoad(car);
+      })
+      .catch(() => {
+        if (!cancelled) onLoad(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gl, scene, camera, onLoad]);
+  return null;
+}
+
 // Prepares all materials in the background first, and reports when the city can be shown.
 // Until then nothing is drawn (see frameloop below). Without this the page would freeze,
 // because the browser has to wait for the graphics card.
@@ -117,6 +139,7 @@ export default function CityScene({ isPhone, strong, reducedMotion, onReady }) {
   const [fast, setFast] = useState(false); // is the graphics card clearly fast enough for more?
   const [effects, setEffects] = useState(false); // every device starts without them
   const [step, setStep] = useState(0); // which SHARPNESS is used
+  const [realCar, setRealCar] = useState(); // the detailed car. null = could not be loaded
   const memory = useRef({ triedSharper: false, keepStep: false }).current;
 
   // Not smooth: first drop the effects, then make the picture a little less sharp.
@@ -173,7 +196,8 @@ export default function CityScene({ isPhone, strong, reducedMotion, onReady }) {
       {PARTS.slice(0, built).map((Part, i) => (
         <Part key={i} />
       ))}
-      <Car start={ready} reducedMotion={reducedMotion} />
+      <Car start={ready} realCar={realCar} reducedMotion={reducedMotion} />
+      <CarLoader onLoad={setRealCar} />
 
       {built === PARTS.length && <ReadySignal strong={strong} onReady={handleReady} />}
       {effects && ready && (

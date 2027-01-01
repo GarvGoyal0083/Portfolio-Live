@@ -6,6 +6,7 @@ import { COLORS, LANE_OFFSET } from './settings.js';
 import { getRoadPoint, makePlace, ROAD_LENGTH } from './road.js';
 import { keepDrawing } from './view.js';
 import { drive } from './drive.js';
+import { moveRealCar } from './realCar.js';
 
 const WHEEL_RADIUS = 0.34;
 const WHEEL_X = 1.0; // how far the wheels are from the middle of the car
@@ -118,16 +119,20 @@ const PARKED = 1.5; // metres: the car stops a little after the middle of each s
 const ARRIVAL_DISTANCE = 26; // when the page opens it drives in from this far away ...
 const ARRIVAL_SECONDS = 2.8; // ... in this time
 
-/** My red car. It arrives when the page opens, and after that it follows the scroll. */
-export default function Car({ start, reducedMotion }) {
+/**
+ * My red car. It arrives when the page opens, and after that it follows the scroll.
+ * `realCar` is the detailed model from realCar.js. While it is missing, the simple car drives.
+ */
+export default function Car({ start, realCar, reducedMotion }) {
   const car = useRef();
   const wheels = useRef();
   const time = useRef(0);
 
-  // Ask for the first picture of the arrival. After that, the car keeps the drawing going itself.
+  // Ask for the first picture of the arrival, and for a new one when the detailed car is there.
+  // After that, the car keeps the drawing going itself.
   useEffect(() => {
     if (start) invalidate();
-  }, [start]);
+  }, [start, realCar]);
 
   useFrame((_, delta) => {
     if (start) time.current += Math.min(delta, 0.05);
@@ -137,13 +142,17 @@ export default function Car({ start, reducedMotion }) {
 
     const metres = drive.progress * ROAD_LENGTH + PARKED - remaining;
     placeOnRoad(car.current, metres / ROAD_LENGTH);
-    // turn the wheels as far as the car has driven
-    for (const wheel of wheels.current.children) wheel.rotation.z = -metres / WHEEL_RADIUS;
+    if (realCar) {
+      if (moveRealCar(realCar, metres, delta, reducedMotion)) keepDrawing();
+    } else {
+      // turn the wheels as far as the car has driven
+      for (const wheel of wheels.current.children) wheel.rotation.z = -metres / WHEEL_RADIUS;
+    }
   });
 
   return (
     <group ref={car}>
-      <CarModel wheelsRef={wheels} />
+      {realCar ? <primitive object={realCar.model} /> : <CarModel wheelsRef={wheels} />}
     </group>
   );
 }
